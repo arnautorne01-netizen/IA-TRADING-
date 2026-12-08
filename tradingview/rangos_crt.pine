@@ -9,13 +9,14 @@ indicator("Rangos CRT multitemporal", overlay = true, max_lines_count = 100, max
 
 i_tfs   = input.string("5,15,30,60,120,180,240,300,360,420,480,540,600,660,720,780,840,900,960,1020,1080,1140,1200,D,2D,3D,4D,5D,6D,7D,W,2W,M,2M,3M,6M,12M", "Temporalidades (separadas por comas)", tooltip = "Minutos (60 = 1H, 240 = 4H…) o D, 2D… W, 2W, M, 3M, 6M, 12M. Como máximo 40.")
 i_n     = input.int(40, "Velas hacia atrás para buscar la vela 1", minval = 5, maxval = 100)
-i_form  = input.bool(true, "Mostrar rangos en formación (*)")
+i_form  = input.bool(true, "Mostrar rangos en formación (naranja, *)")
 i_lines = input.bool(true, "Dibujar líneas de los objetivos")
 i_table = input.bool(true, "Mostrar tabla")
 i_pos   = input.string("Arriba a la derecha", "Posición de la tabla", options = ["Arriba a la derecha", "Arriba a la izquierda", "Abajo a la derecha", "Abajo a la izquierda"])
 i_cols  = input.int(6, "Columnas de la tabla", minval = 2, maxval = 10)
 c_up    = input.color(color.new(#13795b, 0), "Alcista")
 c_dn    = input.color(color.new(#b3261e, 0), "Bajista")
+c_form  = input.color(color.new(#f59e0b, 0), "En formación")
 c_off   = input.color(color.new(#9aa3b2, 60), "Sin rango")
 
 // Dentro de cada temporalidad, solo en su última vela: los 2 rangos pendientes más recientes.
@@ -143,6 +144,7 @@ if barstate.islast
         array<string> gN = array.new<string>()
         array<int>    gT = array.new<int>()
         array<int>    gD = array.new<int>()
+        array<bool>   gF = array.new<bool>()
         array<float>  gP = array.new<float>()
         for idx = 0 to nTF - 1
             for w = 0 to 1
@@ -151,13 +153,14 @@ if barstate.islast
                 if d != 0
                     float p = math.round_to_mintick(array.get(cG, s))
                     string name = array.get(nm, idx) + (array.get(cF, s) ? "*" : "")
-                    string k = str.tostring(d) + "|" + str.tostring(p)
+                    string k = str.tostring(d) + "|" + str.tostring(p) + "|" + str.tostring(array.get(cF, s))
                     int f = array.indexof(gK, k)
                     if f < 0
                         array.push(gK, k)
                         array.push(gN, name)
                         array.push(gT, array.get(cS, s))
                         array.push(gD, d)
+                        array.push(gF, array.get(cF, s))
                         array.push(gP, p)
                     else
                         array.set(gN, f, array.get(gN, f) + "-" + name)
@@ -174,7 +177,7 @@ if barstate.islast
                 int   g = array.get(ord, q)
                 float p = array.get(gP, g)
                 int   d = array.get(gD, g)
-                color c = d == 1 ? c_up : c_dn
+                color c = array.get(gF, g) ? c_form : d == 1 ? c_up : c_dn
                 shift := (not na(lastP) and math.abs(lastP - p) < minGap) ? (shift + 1) % 4 : 0
                 lastP := p
                 line ln = line.new(array.get(gT, g), p, time + barMs, p, xloc = xloc.bar_time, extend = extend.right, color = c, width = 2)
@@ -204,6 +207,6 @@ if barstate.islast and i_table
         if dd != 0 and dd != d
             arrow := arrow + (dd == 1 ? "↑" : "↓")
         string txt = array.get(nm, idx) + arrow + (form ? "*" : "")
-        color bg = skip ? color.new(color.gray, 90) : d == 1 ? c_up : d == -1 ? c_dn : c_off
+        color bg = skip ? color.new(color.gray, 90) : array.get(cF, idx) ? c_form : d == 1 ? c_up : d == -1 ? c_dn : c_off
         string tip = d == 0 ? "Sin rango pendiente" : "Objetivo " + str.tostring(array.get(cG, idx), format.mintick) + (dd != 0 ? " / " + str.tostring(array.get(cG, nTF + idx), format.mintick) : "")
         table.cell(tb, col, row, skip ? array.get(nm, idx) + " ·" : txt, bgcolor = bg, text_color = (d != 0 and not skip) ? color.white : chart.fg_color, text_size = size.small, tooltip = skip ? "Temporalidad menor que la del gráfico: baja el gráfico (p. ej. a 5m) para verla" : tip)
