@@ -91,10 +91,13 @@ def evaluar(s, kb, nivel, tf, LB, imp_min, fuerza, rows):
                     px, mo, ts = _salida(m1, ient, s, real(entrada), real(sl_v), real(tp_v), int(end[k]) + 8 * 3600)
                     res[R] = ((px - real(entrada)) * s - 0.3 * PIP) / (riesgo)
                     res[f"w{R}"] = 1 if mo == "TP" else 0
+                    if R == 2.0: ts2 = int(ts)
                 hm = hora_madrid(int(end[k])); hr = hm.hour + hm.minute / 60
                 rows.append(dict(t=int(end[k]), year=int(np.datetime64(int(end[k]), 's').astype('datetime64[Y]').astype(int)) + 1970,
                     dir=s, tf=tf, LB=LB, imp=(E - orig) / PIP, risk=riesgo / PIP, zona=ztag, nivel=nivel, hora=hr,
-                    prof=(E - zhi) / (E - orig), dist_E=(E - entrada) / riesgo, R2=res[2.0], w2=res["w2.0"], R3=res[3.0], w3=res["w3.0"]))
+                    prof=(E - zhi) / (E - orig), dist_E=(E - entrada) / riesgo, R2=res[2.0], w2=res["w2.0"], R3=res[3.0], w3=res["w3.0"],
+                    x_io=int(T[io]), x_kb=int(T[kb]), x_jf=int(T[jf]), x_jt=int(T[jt]), x_E=s * E, x_orig=s * orig, x_zlo=s * (zlo if s == 1 else zhi), x_zhi=s * (zhi if s == 1 else zlo),
+                    x_ent=s * entrada, x_sl=s * sl_v, x_tp=s * (entrada + 2 * riesgo), x_sal=ts2))
                 return
 
 def main(out):
