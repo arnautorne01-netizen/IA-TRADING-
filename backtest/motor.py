@@ -61,6 +61,7 @@ class Cfg:
     espera_h: float = 4.0            # horas máximas dentro de la operación tras acabar la ventana
     una_por_ventana: bool = True
     horas_madrid: tuple = ((8, 11), (13, 16))         # ventanas de ENTRADA en hora de Madrid, p. ej. ((8, 11), (13, 16)); vacío = sin filtro
+    niveles: tuple = ("Asia", "Londres", "PD", "PW")   # liquidez que puede barrer: mín/máx de Asia, de Londres, día anterior (PDH/PDL), semana anterior (PWH/PWL); "Sesion" = rango de referencia antiguo
     cuerpo: bool = True              # la vela que invierte el iFVG debe ABRIR dentro/encima del hueco y CERRAR fuera (cuerpo que lo atraviesa)
 
 
@@ -95,11 +96,43 @@ def _salida(m1, i_ent, dir_, entrada, sl, tp, limite_t):
     return tp, "TP", t[sub][itp]
 
 
+NY = ZoneInfo("America/New_York")
+
+
+def _grupos(m1, semanal):
+    """Máximo y mínimo de cada día (o semana) de forex: el día empieza a las 17:00 de Nueva York; la semana, el domingo a las 17:00."""
+    t = m1["t"]
+    d0 = _dt.datetime.fromtimestamp(int(t[0]), _dt.timezone.utc).date() - _dt.timedelta(days=10)
+    d1 = _dt.datetime.fromtimestamp(int(t[-1]), _dt.timezone.utc).date() + _dt.timedelta(days=3)
+    lim = []
+    d = d0
+    while d <= d1:
+        if not semanal or d.weekday() == 6:
+            lim.append(_dt.datetime(d.year, d.month, d.day, 17, 0, tzinfo=NY).timestamp())
+        d += _dt.timedelta(days=1)
+    lim = np.array(lim)
+    g = np.searchsorted(lim, t, side="right") - 1
+    ini = np.r_[0, np.flatnonzero(np.diff(g)) + 1]
+    hi = np.maximum.reduceat(m1["h"], ini)
+    lo = np.minimum.reduceat(m1["l"], ini)
+    return lim, {int(g[i]): (hi[j], lo[j]) for j, i in enumerate(ini)}
+
+
+def _previo(lim, hl, tref, atras_max):
+    g = int(np.searchsorted(lim, tref, side="right") - 1)
+    for q in range(1, atras_max + 1):
+        if g - q in hl:
+            return hl[g - q]
+    return None
+
+
 def backtest(m1, cfg: Cfg):
     d = remuestrear(m1, cfg.tf)
     t, o, h, l, c = d["t"], d["o"], d["h"], d["l"], d["c"]
     fin_vela = d.get("end", t + 60)
     dias = np.unique(t // 86400)
+    lim_d, hl_d = _grupos(m1, False)
+    lim_s, hl_s = _grupos(m1, True)
     trades = []
     for dia in dias:
         base = dia * 86400
@@ -107,20 +140,43 @@ def backtest(m1, cfg: Cfg):
             a, b = np.searchsorted(t, [base + ri * 3600, base + rf * 3600])
             if b - a < 3:
                 continue
-            rhi, rlo = h[a:b].max(), l[a:b].min()
+            rhi, rlo = h[a:b].max(), l[a:b].min()          # rango de referencia de la sesión (para objetivos "liq"/"sesion")
             ia, ib = np.searchsorted(t, [base + ti * 3600, base + tf_ * 3600])
             if ib - ia < 4:
                 continue
+            # niveles de liquidez que se pueden barrer: nombre -> (máximo, mínimo)
+            niv = {}
+            if "Sesion" in cfg.niveles:
+                niv["Sesion"] = (rhi, rlo)
+            if "Asia" in cfg.niveles:
+                x, y = np.searchsorted(t, [base, base + 6 * 3600])
+                if y - x >= 3 and 6 <= ti:
+                    niv["Asia"] = (h[x:y].max(), l[x:y].min())
+            if "Londres" in cfg.niveles:
+                x, y = np.searchsorted(t, [base + 7 * 3600, base + 11 * 3600])
+                if y - x >= 3 and ti >= 11:                 # solo cuando Londres ya ha terminado
+                    niv["Londres"] = (h[x:y].max(), l[x:y].min())
+            tref = base + ti * 3600
+            if "PD" in cfg.niveles:
+                r = _previo(lim_d, hl_d, tref, 3)
+                if r is not None: niv["PD"] = r
+            if "PW" in cfg.niveles:
+                r = _previo(lim_s, hl_s, tref, 1)
+                if r is not None: niv["PW"] = r
+            if not niv:
+                continue
             tomada = False
-            # estado de cada lado
-            sw = {1: None, -1: None}     # 1 = barrió máximo (busca venta); -1 = barrió mínimo (busca compra)
+            sw = {1: None, -1: None}     # 1 = barrió un máximo (busca venta); -1 = barrió un mínimo (busca compra)
             for k in range(ia, ib):
                 if tomada and cfg.una_por_ventana:
                     break
-                if h[k] > rhi:
-                    sw[1] = (k, h[k]) if sw[1] is None else (sw[1][0], max(sw[1][1], h[k]))
-                if l[k] < rlo:
-                    sw[-1] = (k, l[k]) if sw[-1] is None else (sw[-1][0], min(sw[-1][1], l[k]))
+                for nom, (nh, nl) in niv.items():
+                    if h[k] > nh:
+                        if sw[1] is None: sw[1] = [k, h[k], {nom}, nh]
+                        else: sw[1][1] = max(sw[1][1], h[k]); sw[1][2].add(nom); sw[1][3] = min(sw[1][3], nh)
+                    if l[k] < nl:
+                        if sw[-1] is None: sw[-1] = [k, l[k], {nom}, nl]
+                        else: sw[-1][1] = min(sw[-1][1], l[k]); sw[-1][2].add(nom); sw[-1][3] = max(sw[-1][3], nl)
                 for lado in (1, -1):
                     s = sw[lado]
                     if s is None or k <= s[0]:
@@ -174,11 +230,11 @@ def backtest(m1, cfg: Cfg):
                         continue
                     px, motivo, ts = _salida(m1, i_ent, dir_, entrada, sl, tp, base + tf_ * 3600 + cfg.espera_h * 3600)
                     r = ((px - entrada) * dir_ - cfg.coste) / riesgo
-                    nivel = rhi if dir_ == -1 else rlo
                     trades.append({"t": t_ent, "dir": dir_, "entrada": entrada, "sl": sl, "tp": tp, "salida": px,
                                    "motivo": motivo, "R": r, "riesgo": riesgo, "t_sal": int(ts),
+                                   "niveles": "+".join(sorted(s[2])),
                                    # características de la señal (para buscar filtros)
-                                   "f_stop": riesgo, "f_hueco": ok[2] - ok[1], "f_profund": abs(s[1] - nivel),
+                                   "f_stop": riesgo, "f_hueco": ok[2] - ok[1], "f_profund": abs(s[1] - s[3]),
                                    "f_barras_barrido": k - s[0], "f_edad_hueco": k - ok[0],
                                    "f_cuerpo": abs(c[k] - o[k]), "f_rango": rhi - rlo,
                                    "f_hora": (t_ent % 86400) / 3600.0, "f_sesion": 0 if ti < 8 else 1,
