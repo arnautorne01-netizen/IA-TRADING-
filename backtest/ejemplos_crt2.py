@@ -11,8 +11,8 @@ df = pd.read_pickle(sys.argv[1]); out = sys.argv[2]; N = int(sys.argv[3]) if len
 os.makedirs(out, exist_ok=True)
 m1 = cargar("EURUSD"); T = m1["t"]; TF = {1: m1, 3: remuestrear(m1, 3), 5: remuestrear(m1, 5), 15: remuestrear(m1, 15)}
 d = df[(df.hora >= 8) & (df.hora < 11) & (df.risk >= 4)]
-rng = np.random.default_rng(11); sel = []
-for w in [1, 0] * (N // 2):
+rng = np.random.default_rng(23); sel = []
+for w in [1, 0] * N:
     c = d[(d["w2.0"] == w) & ~d.index.isin(sel)]
     if len(c): sel.append(int(rng.choice(c.index)))
 dd = lambda t: md.date2num(dt.datetime.fromtimestamp(int(t), _MAD).replace(tzinfo=None))
@@ -24,9 +24,10 @@ def velas(ax, D, t0, t1, w):
         ax.plot([x, x], [D["l"][i], D["h"][i]], color=col, lw=1.1, zorder=3)
         ax.add_patch(Rectangle((x - w / 2, min(D["o"][i], D["c"][i])), w, max(abs(D["c"][i] - D["o"][i]), 2e-5), fc=col, ec=col, zorder=4))
     seg = slice(a, b); return D["l"][seg].min(), D["h"][seg].max()
-for n, ix in enumerate(sel, 1):
+for n, ix in enumerate(sel[:N], 1):
     r = d.loc[ix]; kc = int(r.crt) * 3600; c2e = int(r.x_ts); c2s = c2e - kc; c1s = c2s - kc
     a1, b1 = np.searchsorted(T, [c1s, c2s])
+    if b1 <= a1: continue
     hi1, lo1 = m1["h"][a1:b1].max(), m1["l"][a1:b1].min()
     tsal = int(r["s2.0"]); tf = int(r.tf)
     fig, (a, b) = plt.subplots(2, 1, figsize=(14, 11), gridspec_kw=dict(height_ratios=[1, 1.25]))
