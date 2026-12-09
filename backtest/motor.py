@@ -141,13 +141,13 @@ def backtest(m1, cfg: Cfg):
                     else:
                         tp = None
                         if cfg.objetivo == "fvg":
-                            lejos = [f for f in _fvgs(h, l, a, k) if f[1] == -tipo]
+                            lejos = [f for f in _fvgs(h, l, a, k) if f[1] == tipo]
                             lejos = [f for f in lejos if not np.any((l[f[0] + 1:k + 1] <= f[3]) & (h[f[0] + 1:k + 1] >= f[2]))]
                             if dir_ == -1:
-                                aba = [f[3] for f in lejos if f[3] < entrada]   # alcista (tipo 1) debajo: borde alto
+                                aba = [f[3] for f in lejos if f[3] < entrada]   # venta: FVG alcista sin rellenar debajo, borde alto
                                 tp = max(aba) if aba else None
                             else:
-                                arr = [f[2] for f in lejos if f[2] > entrada]   # bajista arriba: borde bajo
+                                arr = [f[2] for f in lejos if f[2] > entrada]   # compra: FVG bajista sin rellenar arriba, borde bajo
                                 tp = min(arr) if arr else None
                         if tp is None:
                             tp = rlo if dir_ == -1 else rhi
