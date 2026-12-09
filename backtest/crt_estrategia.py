@@ -16,7 +16,7 @@ DMAX = float(os.environ.get("DMAX", 30)); DMIN = 3.0
 PROG = float(os.environ.get('PROG', 5))
 CONF = int(os.environ.get('CONF', 0))          # 1 = solo zonas en confluencia (dos zonas de distinta temporalidad/tipo que se solapan, p. ej. fvg5+15, ob5+ob15)
 FUERZA = float(os.environ.get('FUERZA', 0))    # cuerpo de la vela que rompe el iFVG >= FUERZA x cuerpo medio de las 10 anteriores
-m1 = cargar("EURUSD"); T = m1["t"]
+PAR = os.environ.get("PAR", "EURUSD"); m1 = cargar(PAR); T = m1["t"]
 CRTH = (3, 4, 6, 8, 12, 24)
 ZLOOK = float(os.environ.get('ZLOOK', 24))
 CUERPO = float(os.environ.get('CUERPO', 0))    # cuerpo mínimo (pips) de la vela que rompe el iFVG
