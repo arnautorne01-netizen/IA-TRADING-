@@ -162,8 +162,16 @@ def backtest(m1, cfg: Cfg):
                         continue
                     px, motivo, ts = _salida(m1, i_ent, dir_, entrada, sl, tp, base + tf_ * 3600 + cfg.espera_h * 3600)
                     r = ((px - entrada) * dir_ - cfg.coste) / riesgo
+                    nivel = rhi if dir_ == -1 else rlo
                     trades.append({"t": t_ent, "dir": dir_, "entrada": entrada, "sl": sl, "tp": tp, "salida": px,
-                                   "motivo": motivo, "R": r, "riesgo": riesgo, "t_sal": int(ts)})
+                                   "motivo": motivo, "R": r, "riesgo": riesgo, "t_sal": int(ts),
+                                   # características de la señal (para buscar filtros)
+                                   "f_stop": riesgo, "f_hueco": ok[2] - ok[1], "f_profund": abs(s[1] - nivel),
+                                   "f_barras_barrido": k - s[0], "f_edad_hueco": k - ok[0],
+                                   "f_cuerpo": abs(c[k] - o[k]), "f_rango": rhi - rlo,
+                                   "f_hora": (t_ent % 86400) / 3600.0, "f_sesion": 0 if ti < 8 else 1,
+                                   "f_dow": int((t_ent // 86400 + 3) % 7),
+                                   "f_dist_obj_R": abs(tp - entrada) / riesgo})
                     tomada = True
                     break
     return trades
