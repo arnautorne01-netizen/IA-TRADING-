@@ -19,6 +19,10 @@ FUERZA = float(os.environ.get('FUERZA', 0))    # cuerpo de la vela que rompe el 
 m1 = cargar("EURUSD"); T = m1["t"]
 CRTH = (3, 4, 6, 8, 12, 24)
 ZLOOK = float(os.environ.get('ZLOOK', 24))
+CUERPO = float(os.environ.get('CUERPO', 0))    # cuerpo mínimo (pips) de la vela que rompe el iFVG
+FVGMIN = float(os.environ.get('FVGMIN', 0))    # tamaño mínimo (pips) del FVG que se invierte
+ZCERCA = float(os.environ.get('ZCERCA', 8))    # distancia máxima (pips) entre la entrada y el borde de la zona
+ZMAX = float(os.environ.get('ZMAX', 99))       # anchura máxima (pips) de la zona
 lim_d, _hl = _grupos(m1, False)         # el día de forex empieza a las 17:00 de Nueva York
 
 def remuestrear_ny(d, k):
@@ -93,14 +97,14 @@ def probar(s, ts, jt, zlo, zhi, tag, dist, objetivo, kcrt, rows, j1):
         fv = []
         for k in range(ia, min(ib, len(t))):
             if t[k] - t[k - 1] > tf * 60 * 3: continue
-            if hh[k] < ll[k - 2] and t[k - 2] >= T[jt] - 3 * tf * 60: fv.append((k, ll[k - 2]))
+            if hh[k] < ll[k - 2] and t[k - 2] >= T[jt] - 3 * tf * 60 and (ll[k - 2] - hh[k]) >= FVGMIN * PIP: fv.append((k, ll[k - 2]))
             hecho = False
             for (i3, top) in fv:
-                if k > i3 and cc[k] > top and ho[k] <= top and np.all(cc[i3 + 1:k] <= top) and (cc[k] - ho[k]) >= FUERZA * (np.mean(np.abs(cc[max(0, k - 10):k] - ho[max(0, k - 10):k])) + 1e-12):
+                if k > i3 and cc[k] > top and ho[k] <= top and np.all(cc[i3 + 1:k] <= top) and (cc[k] - ho[k]) >= CUERPO * PIP and (cc[k] - ho[k]) >= FUERZA * (np.mean(np.abs(cc[max(0, k - 10):k] - ho[max(0, k - 10):k])) + 1e-12):
                     ient = int(np.searchsorted(T, end[k]))
                     if ient >= j1: break
                     if np.any(cc[ia:k + 1] < zlo) and (cc[ia:k + 1] < zlo).any(): break   # la zona se rompió (cierre al otro lado)
-                    if abs(cc[k] - zhi) > 8 * PIP: break                                       # la entrada debe estar junto a la zona
+                    if abs(cc[k] - zhi) > ZCERCA * PIP or (zhi - zlo) > ZMAX * PIP: break                                       # la entrada debe estar junto a la zona
                     entrada = cc[k]; sl_v = l[jt:ient].min() - 0.2 * PIP; riesgo = entrada - sl_v
                     if not (1.0 * PIP <= riesgo <= 40 * PIP) or objetivo <= entrada: break
                     row = dict(t=int(end[k]), year=int(np.datetime64(int(end[k]), 's').astype('datetime64[Y]').astype(int)) + 1970, dir=s, tf=tf,
