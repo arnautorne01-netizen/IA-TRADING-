@@ -62,6 +62,7 @@ class Cfg:
     una_por_ventana: bool = True
     horas_madrid: tuple = ((8, 11), (13, 16))         # ventanas de ENTRADA en hora de Madrid, p. ej. ((8, 11), (13, 16)); vacío = sin filtro
     niveles: tuple = ("Asia", "Londres", "PD", "PW")   # liquidez que puede barrer: mín/máx de Asia, de Londres, día anterior (PDH/PDL), semana anterior (PWH/PWL); "Sesion" = rango de referencia antiguo
+    frescura_min: float = 90         # el iFVG debe llegar como mucho X minutos después de romper el nivel (0 = sin límite)
     cuerpo: bool = True              # la vela que invierte el iFVG debe ABRIR dentro/encima del hueco y CERRAR fuera (cuerpo que lo atraviesa)
 
 
@@ -147,39 +148,53 @@ def backtest(m1, cfg: Cfg):
             # niveles de liquidez que se pueden barrer: nombre -> (máximo, mínimo)
             niv = {}
             if "Sesion" in cfg.niveles:
-                niv["Sesion"] = (rhi, rlo)
+                niv["Sesion"] = (rhi, rlo, base + rf * 3600)
             if "Asia" in cfg.niveles:
                 x, y = np.searchsorted(t, [base, base + 6 * 3600])
                 if y - x >= 3 and 6 <= ti:
-                    niv["Asia"] = (h[x:y].max(), l[x:y].min())
+                    niv["Asia"] = (h[x:y].max(), l[x:y].min(), base + 6 * 3600)
             if "Londres" in cfg.niveles:
                 x, y = np.searchsorted(t, [base + 7 * 3600, base + 11 * 3600])
                 if y - x >= 3 and ti >= 11:                 # solo cuando Londres ya ha terminado
-                    niv["Londres"] = (h[x:y].max(), l[x:y].min())
+                    niv["Londres"] = (h[x:y].max(), l[x:y].min(), base + 11 * 3600)
             tref = base + ti * 3600
             if "PD" in cfg.niveles:
                 r = _previo(lim_d, hl_d, tref, 3)
-                if r is not None: niv["PD"] = r
+                if r is not None: niv["PD"] = (r[0], r[1], base - 2 * 3600)
             if "PW" in cfg.niveles:
                 r = _previo(lim_s, hl_s, tref, 1)
-                if r is not None: niv["PW"] = r
+                if r is not None: niv["PW"] = (r[0], r[1], base - 2 * 3600)
             if not niv:
                 continue
             tomada = False
             sw = {1: None, -1: None}     # 1 = barrió un máximo (busca venta); -1 = barrió un mínimo (busca compra)
-            for k in range(ia, ib):
+            kini = int(np.searchsorted(t, min(v[2] for v in niv.values())))
+            for k in range(max(kini, 1), ib):
                 if tomada and cfg.una_por_ventana:
                     break
-                for nom, (nh, nl) in niv.items():
+                for nom, (nh, nl, tk) in niv.items():
+                    if t[k] < tk:
+                        continue
                     if h[k] > nh:
-                        if sw[1] is None: sw[1] = [k, h[k], {nom}, nh]
-                        else: sw[1][1] = max(sw[1][1], h[k]); sw[1][2].add(nom); sw[1][3] = min(sw[1][3], nh)
+                        if sw[1] is None:
+                            if h[k - 1] <= nh:      # el barrido empieza cuando el precio ROMPE el nivel desde dentro
+                                sw[1] = [k, h[k], {nom}, nh]
+                        else:
+                            sw[1][1] = max(sw[1][1], h[k]); sw[1][2].add(nom); sw[1][3] = min(sw[1][3], nh)
                     if l[k] < nl:
-                        if sw[-1] is None: sw[-1] = [k, l[k], {nom}, nl]
-                        else: sw[-1][1] = min(sw[-1][1], l[k]); sw[-1][2].add(nom); sw[-1][3] = max(sw[-1][3], nl)
+                        if sw[-1] is None:
+                            if l[k - 1] >= nl:
+                                sw[-1] = [k, l[k], {nom}, nl]
+                        else:
+                            sw[-1][1] = min(sw[-1][1], l[k]); sw[-1][2].add(nom); sw[-1][3] = max(sw[-1][3], nl)
+                if k < ia:
+                    continue
                 for lado in (1, -1):
                     s = sw[lado]
                     if s is None or k <= s[0]:
+                        continue
+                    if cfg.frescura_min and (t[k] - t[s[0]]) > cfg.frescura_min * 60:
+                        sw[lado] = None             # barrido demasiado viejo: ya no vale
                         continue
                     dir_ = -1 if lado == 1 else 1           # barrido arriba -> venta
                     # FVG a invertir: alcista tras barrer máximo (venta), bajista tras barrer mínimo (compra)
@@ -233,6 +248,7 @@ def backtest(m1, cfg: Cfg):
                     trades.append({"t": t_ent, "dir": dir_, "entrada": entrada, "sl": sl, "tp": tp, "salida": px,
                                    "motivo": motivo, "R": r, "riesgo": riesgo, "t_sal": int(ts),
                                    "niveles": "+".join(sorted(s[2])),
+                                   "k": int(k), "i3": int(ok[0]), "s0": int(s[0]), "lo_g": ok[1], "hi_g": ok[2], "lvl": s[3],
                                    # características de la señal (para buscar filtros)
                                    "f_stop": riesgo, "f_hueco": ok[2] - ok[1], "f_profund": abs(s[1] - s[3]),
                                    "f_barras_barrido": k - s[0], "f_edad_hueco": k - ok[0],
