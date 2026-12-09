@@ -10,7 +10,7 @@ from motor import cargar, remuestrear, _salida, _MAD
 import numpy as np, pandas as pd
 PIP = 1e-4
 PAR = os.environ.get("PAR", "EURUSD"); RMIN = float(os.environ.get("RMIN", 4)); FUERZA = float(os.environ.get("FUERZA", 1.2))
-CUERPO = float(os.environ.get("CUERPO", 1)); FVGMIN = float(os.environ.get("FVGMIN", 0.5)); ESPERA = float(os.environ.get("ESPERA", 90))
+CUERPO = float(os.environ.get("CUERPO", 1)); FVGMIN = float(os.environ.get("FVGMIN", 0.5)); ESPERA = float(os.environ.get("ESPERA", 90)); BUF = float(os.environ.get("BUF", 0.2))
 H0, H1 = [float(x) for x in os.environ.get("HORAS", "8-16").split("-")]
 m1 = cargar(PAR); T = m1["t"]
 LTF = {k: remuestrear(m1, k) for k in (1, 3, 5)}
@@ -35,7 +35,7 @@ def probar(s, nivel_v, tsweep, tfin, kind, rows):
                 if cc[k] <= nivel_v: continue                                  # debe cerrar de vuelta por dentro del nivel
                 ient = int(np.searchsorted(T, end[k]))
                 if ient <= jt + 1 or ient >= len(T) - 5 or T[ient] > tfin: continue
-                entrada = cc[k]; sl_v = l[jt:ient].min() - 0.2 * PIP; riesgo = entrada - sl_v
+                entrada = cc[k]; sl_v = l[jt:ient].min() - BUF * PIP; riesgo = entrada - sl_v
                 if not (RMIN * PIP <= riesgo <= 40 * PIP): continue
                 hm = dt.datetime.fromtimestamp(int(end[k]), _MAD); hora = hm.hour + hm.minute / 60
                 if not (H0 <= hora < H1): continue
