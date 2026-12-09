@@ -53,6 +53,7 @@ class Cfg:
     atras_fvg: int = 12              # cuántas velas antes del barrido se admite que empiece el FVG
     espera_h: float = 4.0            # horas máximas dentro de la operación tras acabar la ventana
     una_por_ventana: bool = True
+    cuerpo: bool = True              # la vela que invierte el iFVG debe ABRIR dentro/encima del hueco y CERRAR fuera (cuerpo que lo atraviesa)
 
 
 def _fvgs(h, l, i0, i1):
@@ -124,9 +125,9 @@ def backtest(m1, cfg: Cfg):
                     for (i3, _, lo_g, hi_g) in cand:
                         if k <= i3:
                             continue
-                        if dir_ == -1 and c[k] < lo_g and np.all(c[i3 + 1:k] >= lo_g):
+                        if dir_ == -1 and c[k] < lo_g and np.all(c[i3 + 1:k] >= lo_g) and (not cfg.cuerpo or o[k] >= lo_g):
                             ok = (i3, lo_g, hi_g)
-                        if dir_ == 1 and c[k] > hi_g and np.all(c[i3 + 1:k] <= hi_g):
+                        if dir_ == 1 and c[k] > hi_g and np.all(c[i3 + 1:k] <= hi_g) and (not cfg.cuerpo or o[k] <= hi_g):
                             ok = (i3, lo_g, hi_g)
                     if ok is None:
                         continue
