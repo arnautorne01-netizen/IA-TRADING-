@@ -12,6 +12,13 @@ Los horarios son UTC fijos (no se ajustan al cambio de hora).
 from dataclasses import dataclass, field, replace
 import csv, os, sys
 import numpy as np
+from zoneinfo import ZoneInfo
+import datetime as _dt
+_MAD = ZoneInfo("Europe/Madrid")
+
+
+def hora_madrid(t):
+    return _dt.datetime.fromtimestamp(int(t), _MAD)
 
 DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -44,7 +51,7 @@ def remuestrear(d, k):
 @dataclass
 class Cfg:
     tf: int = 5                      # temporalidad de entrada (1, 3 o 5 minutos)
-    sesiones: tuple = ((0, 6, 6, 12), (8, 12, 13, 17))   # (rango_ini, rango_fin, trade_ini, trade_fin) horas UTC
+    sesiones: tuple = ((0, 6, 6, 12), (7, 11, 11, 17))   # (rango_ini, rango_fin, trade_ini, trade_fin) horas UTC
     objetivo: str = "liq"            # "R2", "R3", "liq", "fvg"
     margen: float = 0.0              # margen del stop, en precio
     coste: float = 0.0               # coste por operación en precio (spread + comisión)
@@ -53,6 +60,7 @@ class Cfg:
     atras_fvg: int = 12              # cuántas velas antes del barrido se admite que empiece el FVG
     espera_h: float = 4.0            # horas máximas dentro de la operación tras acabar la ventana
     una_por_ventana: bool = True
+    horas_madrid: tuple = ((8, 11), (13, 16))         # ventanas de ENTRADA en hora de Madrid, p. ej. ((8, 11), (13, 16)); vacío = sin filtro
     cuerpo: bool = True              # la vela que invierte el iFVG debe ABRIR dentro/encima del hueco y CERRAR fuera (cuerpo que lo atraviesa)
 
 
@@ -157,6 +165,10 @@ def backtest(m1, cfg: Cfg):
                     if (tp - entrada) * dir_ < riesgo * cfg.min_rr:
                         continue
                     t_ent = int(fin_vela[k])
+                    if cfg.horas_madrid:
+                        hm = hora_madrid(t_ent); hh = hm.hour + hm.minute / 60
+                        if not any(a_ <= hh < b_ for a_, b_ in cfg.horas_madrid):
+                            continue
                     i_ent = int(np.searchsorted(m1["t"], t_ent))
                     if i_ent >= len(m1["t"]):
                         continue
