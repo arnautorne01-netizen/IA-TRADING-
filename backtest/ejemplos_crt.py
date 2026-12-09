@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt, matplotlib.dates as md
 from matplotlib.patches import Rectangle
 df = pd.read_pickle(sys.argv[1]); out = sys.argv[2]; os.makedirs(out, exist_ok=True)
 m1 = cargar("EURUSD"); T = m1["t"]; m5 = remuestrear(m1, 5)
-d = df[(df.tf == 3) & (df.crt >= 3)]
+d = df if len(sys.argv) > 3 else df[(df.tf == 3) & (df.crt >= 3)]
 rng = np.random.default_rng(5); el = []
 for w in (1, 1, 1, 0, 0, 0):
     c = d[(d["w2.0"] == w) & ~d.index.isin(el)]; el.append(int(rng.choice(c.index)))
