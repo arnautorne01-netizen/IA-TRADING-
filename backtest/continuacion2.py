@@ -13,10 +13,10 @@ import numpy as np, pandas as pd
 PIP = 1e-4
 m1 = cargar("EURUSD"); T = m1["t"]
 lim_d, hl_d = _grupos(m1, False); lim_s, hl_s = _grupos(m1, True)
-HTFS = (5, 15, 30, 60)
+HTFS = tuple(int(x) for x in os.environ.get('HTFS', '5,15,30,60').split(','))
 HTF = {k: remuestrear(m1, k) for k in HTFS}
 for k, d in HTF.items(): d.setdefault("end", d["t"] + 60)
-LTF = {k: remuestrear(m1, k) for k in (1, 3, 5)}
+LTF = {k: remuestrear(m1, k) for k in (1, 2, 3, 4, 5)}
 for k, d in LTF.items(): d.setdefault("end", d["t"] + 60)
 COSTE = 0.3 * PIP
 
@@ -93,7 +93,7 @@ def main(out):
             for s, idx in ((1, up), (-1, dn)):
                 if len(idx) == 0: continue
                 kb = j0 + 1 + int(idx[0])
-                for tf in (1, 3, 5): evaluar(s, kb, nom, tf, rows)
+                for tf in (1, 2, 3, 4, 5): evaluar(s, kb, nom, tf, rows)
     pd.DataFrame(rows).to_pickle(out); print(len(rows), "operaciones")
 
 if __name__ == "__main__":
