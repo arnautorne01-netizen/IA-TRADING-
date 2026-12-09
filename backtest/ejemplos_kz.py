@@ -8,9 +8,11 @@ import matplotlib.pyplot as plt, matplotlib.dates as md
 from matplotlib.patches import Rectangle
 df = pd.read_pickle(sys.argv[1]); out = sys.argv[2]; N = int(sys.argv[3]) if len(sys.argv) > 3 else 4; TP = float(sys.argv[4]) if len(sys.argv) > 4 else 20
 os.makedirs(out, exist_ok=True); PIP = 1e-4
-m1 = cargar("EURUSD"); T = m1["t"]; M3 = remuestrear(m1, 3); M1 = m1
+m1 = cargar("EURUSD"); T = m1["t"]; M3 = remuestrear(m1, int(os.environ.get("TF", 3))); M1 = m1
 from motor import _salida
-d = df[(df.tf == 3) & (df.hora >= 13) & (df.risk >= 5)].copy()
+TF = int(os.environ.get("TF", 3)); HMIN = float(os.environ.get("HMIN", 13)); SEG = os.environ.get("SEG")
+d = df[(df.tf == TF) & (df.hora >= HMIN) & (df.risk >= 5)].copy()
+if SEG is not None: d = d[d.seg.fillna(0).astype(int) == int(SEG)]
 def res(x):
     i = int(np.searchsorted(T, x.t)); px, mo, ts = _salida(m1, i, int(x.dir), x.x_ent, x.x_sl, x.x_ent + x.dir * TP * PIP, int(x.t) + 12 * 3600); return mo == "TP", int(ts)
 rr = [res(x) for x in d.itertuples()]; d["gana"] = [a for a, _ in rr]; d["tsal"] = [b for _, b in rr]
@@ -31,7 +33,7 @@ for n, ix in enumerate(sel[:N], 1):
     niv = r.x_niv
     ax.hlines(niv, dd(z0), dd(z1), colors="#6366f1", lw=1.3, ls="--"); ax.text(dd(z0), niv, " LIQUIDEZ (mín/máx reciente)", color="#6366f1", fontsize=9, va="bottom" if s == 1 else "top")
     ax.add_patch(Rectangle((dd(r.x_ft), r.x_fl), dd(r.t) - dd(r.x_ft), r.x_fh - r.x_fl, fc="#f59e0b", alpha=0.5, ec="#b45309", zorder=2))
-    ax.text(dd(r.x_ft), r.x_fh if s == -1 else r.x_fl, " iFVG 3m", color="#b45309", fontsize=11, fontweight="bold", va="bottom" if s == -1 else "top")
+    ax.text(dd(r.x_ft), r.x_fh if s == -1 else r.x_fl, f" iFVG {TF}m", color="#b45309", fontsize=11, fontweight="bold", va="bottom" if s == -1 else "top")
     ax.axvline(dd(r.x_ts), color="#6366f1", ls=":", lw=1); ax.text(dd(r.x_ts), niv, " stop hunt", fontsize=9, color="#6366f1", rotation=90, va="bottom")
     xi, xo = dd(r.t), dd(min(int(r.tsal), z1)); tp = r.x_ent + s * TP * PIP
     ax.hlines(r.x_ent, xi, xo, colors="k", lw=1.2); ax.hlines(r.x_sl, xi, xo, colors=ROJO, lw=2); ax.hlines(tp, xi, xo, colors=VERDE, lw=2)
