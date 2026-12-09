@@ -14,6 +14,8 @@ import numpy as np, pandas as pd
 PIP = 1e-4; COSTE = 0.3 * PIP
 DMAX = float(os.environ.get("DMAX", 30)); DMIN = 3.0
 PROG = float(os.environ.get('PROG', 5))
+CONF = int(os.environ.get('CONF', 0))          # 1 = solo zonas en confluencia (dos zonas de distinta temporalidad/tipo que se solapan, p. ej. fvg5+15, ob5+ob15)
+FUERZA = float(os.environ.get('FUERZA', 0))    # cuerpo de la vela que rompe el iFVG >= FUERZA x cuerpo medio de las 10 anteriores
 m1 = cargar("EURUSD"); T = m1["t"]
 CRTH = (3, 4, 6, 8, 12, 24)
 ZLOOK = float(os.environ.get('ZLOOK', 24))
@@ -62,9 +64,23 @@ def trade(s, ts, tend, objetivo, kcrt, rows):
         dist = (objetivo - zhi) / PIP
         if Emx[jt - j0] - zhi < PROG * PIP: continue      # el precio iba hacia el CRT y retrocede hasta la zona
         if not (DMIN <= dist <= DMAX): continue
-        cands.append((jt, zlo, zhi, tag, dist))
+        cands.append((jt, zlo, zhi, tag, dist, ja))
+    if CONF:
+        comb = []
+        for a in range(len(cands)):
+            for b in range(a + 1, len(cands)):
+                A, B = cands[a], cands[b]
+                if A[3] == B[3]: continue
+                lo, hi = max(A[1], B[1]), min(A[2], B[2])
+                if hi - lo < 1.0 * PIP: continue
+                ja = max(A[5], B[5]); tocar = l[ja:j1] <= hi
+                if not tocar.any(): continue
+                jt = ja + int(np.argmax(tocar))
+                if Emx[jt - j0] - hi < PROG * PIP: continue
+                comb.append((jt, lo, hi, A[3] + "+" + B[3], (objetivo - hi) / PIP, ja))
+        cands = comb
     cands.sort(key=lambda x: x[0])
-    for (jt, zlo, zhi, tag, dist) in cands:
+    for (jt, zlo, zhi, tag, dist, _ja) in cands:
         n0 = len(rows)
         probar(s, ts, jt, zlo, zhi, tag, dist, objetivo, kcrt, rows, j1)
         if len(rows) > n0: break
@@ -80,7 +96,7 @@ def probar(s, ts, jt, zlo, zhi, tag, dist, objetivo, kcrt, rows, j1):
             if hh[k] < ll[k - 2] and t[k - 2] >= T[jt] - 3 * tf * 60: fv.append((k, ll[k - 2]))
             hecho = False
             for (i3, top) in fv:
-                if k > i3 and cc[k] > top and ho[k] <= top and np.all(cc[i3 + 1:k] <= top):
+                if k > i3 and cc[k] > top and ho[k] <= top and np.all(cc[i3 + 1:k] <= top) and (cc[k] - ho[k]) >= FUERZA * (np.mean(np.abs(cc[max(0, k - 10):k] - ho[max(0, k - 10):k])) + 1e-12):
                     ient = int(np.searchsorted(T, end[k]))
                     if ient >= j1: break
                     if np.any(cc[ia:k + 1] < zlo) and (cc[ia:k + 1] < zlo).any(): break   # la zona se rompió (cierre al otro lado)
