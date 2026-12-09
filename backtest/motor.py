@@ -44,7 +44,7 @@ def remuestrear(d, k):
 @dataclass
 class Cfg:
     tf: int = 5                      # temporalidad de entrada (1, 3 o 5 minutos)
-    sesiones: tuple = ((0, 6, 8, 12), (8, 12, 13, 17))   # (rango_ini, rango_fin, trade_ini, trade_fin) horas UTC
+    sesiones: tuple = ((0, 6, 6, 12), (8, 12, 13, 17))   # (rango_ini, rango_fin, trade_ini, trade_fin) horas UTC
     objetivo: str = "liq"            # "R2", "R3", "liq", "fvg"
     margen: float = 0.0              # margen del stop, en precio
     coste: float = 0.0               # coste por operación en precio (spread + comisión)
