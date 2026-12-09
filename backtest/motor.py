@@ -5,7 +5,7 @@ Reglas (todo configurable en `Cfg`):
   2. Barrido: el precio supera el máximo (o el mínimo) de ese rango.
   3. iFVG: tras el barrido de un máximo aparece un FVG alcista; cuando una vela CIERRA por debajo de él, se invierte -> venta
      (al revés para el mínimo). Entrada = cierre de la vela que invierte.
-  4. Stop = extremo del barrido (+ margen). Objetivo: R fijo, "liq" (el otro lado del rango) o "fvg" (FVG opuesto sin rellenar).
+  4. Stop = extremo del barrido (+ margen). Objetivo: R fijo, "liq" (el otro lado del rango), "sesion" (extremo opuesto que lleva la sesión de trade) o "fvg" (FVG opuesto sin rellenar).
   5. La operación se sigue en velas de 1 minuto. Si una vela toca stop y objetivo a la vez, cuenta el stop (lo más prudente).
 Los horarios son UTC fijos (no se ajustan al cambio de hora).
 """
@@ -44,7 +44,7 @@ def remuestrear(d, k):
 @dataclass
 class Cfg:
     tf: int = 5                      # temporalidad de entrada (1, 3 o 5 minutos)
-    sesiones: tuple = ((0, 7, 7, 12), (7, 12, 13, 17))   # (rango_ini, rango_fin, trade_ini, trade_fin) horas UTC
+    sesiones: tuple = ((0, 6, 8, 12), (8, 12, 13, 17))   # (rango_ini, rango_fin, trade_ini, trade_fin) horas UTC
     objetivo: str = "liq"            # "R2", "R3", "liq", "fvg"
     margen: float = 0.0              # margen del stop, en precio
     coste: float = 0.0               # coste por operación en precio (spread + comisión)
@@ -140,6 +140,8 @@ def backtest(m1, cfg: Cfg):
                         tp = entrada + dir_ * riesgo * float(cfg.objetivo[1:])
                     else:
                         tp = None
+                        if cfg.objetivo == "sesion":
+                            tp = l[ia:k + 1].min() if dir_ == -1 else h[ia:k + 1].max()   # extremo opuesto que lleva la sesión
                         if cfg.objetivo == "fvg":
                             lejos = [f for f in _fvgs(h, l, a, k) if f[1] == tipo]
                             lejos = [f for f in lejos if not np.any((l[f[0] + 1:k + 1] <= f[3]) & (h[f[0] + 1:k + 1] >= f[2]))]
@@ -190,7 +192,7 @@ if __name__ == "__main__":
     precio = float(np.median(m1["c"]))
     print(f"{activo}: {len(m1['t'])} velas de 1 min, {np.datetime64(int(m1['t'][0]), 's')} -> {np.datetime64(int(m1['t'][-1]), 's')}")
     for tf in (1, 3, 5):
-        for obj in ("R2", "R3", "liq", "fvg"):
+        for obj in ("R2", "R3", "liq", "fvg", "sesion"):
             cfg = Cfg(tf=tf, objetivo=obj, coste=precio * coste_rel)
             tr = backtest(m1, cfg)
             mitad = len(tr) // 2
