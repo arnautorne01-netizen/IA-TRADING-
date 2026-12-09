@@ -9,13 +9,23 @@ Uso: python3 -I crt_estrategia.py <salida.pkl>
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from motor import *
-from motor import _salida
+from motor import _salida, _grupos
 import numpy as np, pandas as pd
 PIP = 1e-4; COSTE = 0.3 * PIP
 DMAX = float(os.environ.get("DMAX", 30)); DMIN = 3.0
 m1 = cargar("EURUSD"); T = m1["t"]
 CRTH = (3, 4, 6, 8, 12)
-CRT = {k: remuestrear(m1, 60 * k) for k in CRTH}
+lim_d, _hl = _grupos(m1, False)         # el día de forex empieza a las 17:00 de Nueva York
+
+def remuestrear_ny(d, k):
+    """Velas de k horas ancladas a las 17:00 de Nueva York (como en TradingView para forex)."""
+    gd = np.searchsorted(lim_d, d["t"], side="right") - 1
+    key = gd * 100 + ((d["t"] - lim_d[gd]) // (k * 3600)).astype(np.int64)
+    ini = np.r_[0, np.flatnonzero(np.diff(key)) + 1]; fin = np.r_[ini[1:], len(key)]
+    return {"t": d["t"][ini], "o": d["o"][ini], "h": np.maximum.reduceat(d["h"], ini), "l": np.minimum.reduceat(d["l"], ini),
+            "c": d["c"][fin - 1], "end": np.minimum(d["t"][fin - 1] + 60, d["t"][ini] + k * 3600)}
+
+CRT = {k: remuestrear_ny(m1, k) for k in CRTH}
 HTFS = (5, 15, 30, 60)
 HTF = {k: remuestrear(m1, k) for k in HTFS}
 LTF = {k: remuestrear(m1, k) for k in (1, 3, 5)}
@@ -52,7 +62,7 @@ def trade(s, ts, tend, objetivo, kcrt, rows):
     jt, zlo, zhi, tag, dist = mejor
     for tf in (1, 3, 5):
         D = vt(LTF[tf], s); t, end, ho, hh, ll, cc = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
-        ia = max(int(np.searchsorted(t, T[jt] - 3 * tf * 60)), 3); ib = int(np.searchsorted(end, T[jt] + 90 * 60, side="right"))
+        ia = max(int(np.searchsorted(t, T[jt] - 3 * tf * 60)), 3); ib = int(np.searchsorted(end, T[jt] + 45 * 60, side="right"))
         fv = []
         for k in range(ia, min(ib, len(t))):
             if t[k] - t[k - 1] > tf * 60 * 3: continue
@@ -62,6 +72,8 @@ def trade(s, ts, tend, objetivo, kcrt, rows):
                 if k > i3 and cc[k] > top and ho[k] <= top and np.all(cc[i3 + 1:k] <= top):
                     ient = int(np.searchsorted(T, end[k]))
                     if ient >= j1: break
+                    if np.any(cc[ia:k + 1] < zlo) and (cc[ia:k + 1] < zlo).any(): break   # la zona se rompió (cierre al otro lado)
+                    if abs(cc[k] - zhi) > 8 * PIP: break                                       # la entrada debe estar junto a la zona
                     entrada = cc[k]; sl_v = l[jt:ient].min() - 0.2 * PIP; riesgo = entrada - sl_v
                     if not (1.0 * PIP <= riesgo <= 40 * PIP) or objetivo <= entrada: break
                     row = dict(t=int(end[k]), year=int(np.datetime64(int(end[k]), 's').astype('datetime64[Y]').astype(int)) + 1970, dir=s, tf=tf,
