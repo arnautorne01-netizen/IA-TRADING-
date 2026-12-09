@@ -57,9 +57,9 @@ class Cfg:
     coste: float = 0.0               # coste por operación en precio (spread + comisión)
     min_rr: float = 1.0              # no entra si el objetivo queda a menos de esto en R
     max_riesgo: float = 1e18         # no entra si el stop queda a más de esto (en precio)
-    atras_fvg: int = 12              # cuántas velas antes del barrido se admite que empiece el FVG
+    atras_fvg: int = 0               # el FVG debe formarse DESPUÉS de romper el nivel (0); >0 admite huecos algo anteriores
     espera_h: float = 4.0            # horas máximas dentro de la operación tras acabar la ventana
-    una_por_ventana: bool = True
+    una_abierta: bool = True         # no abre otra operación mientras haya una abierta en la misma ventana
     horas_madrid: tuple = ((8, 11), (13, 16))         # ventanas de ENTRADA en hora de Madrid, p. ej. ((8, 11), (13, 16)); vacío = sin filtro
     niveles: tuple = ("Asia", "Londres", "PD", "PW")   # liquidez que puede barrer: mín/máx de Asia, de Londres, día anterior (PDH/PDL), semana anterior (PWH/PWL); "Sesion" = rango de referencia antiguo
     frescura_min: float = 90         # el iFVG debe llegar como mucho X minutos después de romper el nivel (0 = sin límite)
@@ -75,6 +75,11 @@ def _fvgs(h, l, i0, i1):
         elif h[i] < l[i - 2]:
             out.append((i, -1, h[i], l[i - 2]))    # bajista: hueco [h[i], l[i-2]]
     return out
+
+
+def _tipo(h, l, i):
+    """1 = FVG alcista, -1 = bajista, para el hueco cuyo tercer extremo está en i."""
+    return 1 if l[i] > h[i - 2] else -1
 
 
 def _salida(m1, i_ent, dir_, entrada, sl, tp, limite_t):
@@ -166,43 +171,38 @@ def backtest(m1, cfg: Cfg):
                 if r is not None: niv["PW"] = (r[0], r[1], base - 2 * 3600)
             if not niv:
                 continue
-            tomada = False
-            sw = {1: None, -1: None}     # 1 = barrió un máximo (busca venta); -1 = barrió un mínimo (busca compra)
+            ev = {}                       # (nivel, lado) -> [k_rotura, precio_nivel, hecho]; lado 1 = rompió un máximo (venta), -1 = un mínimo (compra)
+            tr_ventana = []
             kini = int(np.searchsorted(t, min(v[2] for v in niv.values())))
             for k in range(max(kini, 1), ib):
-                if tomada and cfg.una_por_ventana:
-                    break
                 for nom, (nh, nl, tk) in niv.items():
                     if t[k] < tk:
                         continue
-                    if h[k] > nh:
-                        if sw[1] is None:
-                            if h[k - 1] <= nh:      # el barrido empieza cuando el precio ROMPE el nivel desde dentro
-                                sw[1] = [k, h[k], {nom}, nh]
-                        else:
-                            sw[1][1] = max(sw[1][1], h[k]); sw[1][2].add(nom); sw[1][3] = min(sw[1][3], nh)
-                    if l[k] < nl:
-                        if sw[-1] is None:
-                            if l[k - 1] >= nl:
-                                sw[-1] = [k, l[k], {nom}, nl]
-                        else:
-                            sw[-1][1] = min(sw[-1][1], l[k]); sw[-1][2].add(nom); sw[-1][3] = max(sw[-1][3], nl)
+                    # cada vez que el precio ROMPE el nivel desde dentro nace una señal nueva
+                    if h[k] > nh and h[k - 1] <= nh and (nom, 1) not in ev:
+                        ev[(nom, 1)] = [k, nh, False]
+                    if l[k] < nl and l[k - 1] >= nl and (nom, -1) not in ev:
+                        ev[(nom, -1)] = [k, nl, False]
+                    # si ya se usó (o caducó) y el precio vuelve dentro del nivel, se puede crear otra señal en la próxima rotura
+                    if (nom, 1) in ev and ev[(nom, 1)][2] and h[k] <= nh:
+                        del ev[(nom, 1)]
+                    if (nom, -1) in ev and ev[(nom, -1)][2] and l[k] >= nl:
+                        del ev[(nom, -1)]
                 if k < ia:
                     continue
-                for lado in (1, -1):
-                    s = sw[lado]
-                    if s is None or k <= s[0]:
+                for key in list(ev):
+                    nom, lado = key
+                    s0, nivel, hecho = ev[key]
+                    if hecho or k <= s0:
                         continue
-                    if cfg.frescura_min and (t[k] - t[s[0]]) > cfg.frescura_min * 60:
-                        sw[lado] = None             # barrido demasiado viejo: ya no vale
+                    if cfg.frescura_min and (t[k] - t[s0]) > cfg.frescura_min * 60:
+                        ev[key][2] = True            # demasiado viejo
                         continue
-                    dir_ = -1 if lado == 1 else 1           # barrido arriba -> venta
-                    # FVG a invertir: alcista tras barrer máximo (venta), bajista tras barrer mínimo (compra)
-                    tipo = 1 if lado == 1 else -1
-                    cand = [f for f in _fvgs(h, l, s[0] - cfg.atras_fvg, k - 1) if f[1] == tipo and f[0] >= ia - 2]
+                    dir_ = -lado                     # romper arriba -> venta
+                    tipo = 1 if lado == 1 else -1    # hueco a invertir: alcista (venta) o bajista (compra)
                     ok = None
-                    for (i3, _, lo_g, hi_g) in cand:
-                        if k <= i3:
+                    for (i3, _, lo_g, hi_g) in _fvgs(h, l, s0 - cfg.atras_fvg, k - 1):
+                        if i3 < s0 - cfg.atras_fvg or tipo != _tipo(h, l, i3) or k <= i3:
                             continue
                         if dir_ == -1 and c[k] < lo_g and np.all(c[i3 + 1:k] >= lo_g) and (not cfg.cuerpo or o[k] >= lo_g):
                             ok = (i3, lo_g, hi_g)
@@ -210,26 +210,26 @@ def backtest(m1, cfg: Cfg):
                             ok = (i3, lo_g, hi_g)
                     if ok is None:
                         continue
+                    ext = h[s0:k + 1].max() if dir_ == -1 else l[s0:k + 1].min()
                     entrada = c[k]
-                    sl = s[1] + cfg.margen if dir_ == -1 else s[1] - cfg.margen
+                    sl = ext + cfg.margen if dir_ == -1 else ext - cfg.margen
                     riesgo = abs(sl - entrada)
                     if riesgo <= 0 or riesgo > cfg.max_riesgo:
                         continue
-                    # objetivo
                     if cfg.objetivo.startswith("R"):
                         tp = entrada + dir_ * riesgo * float(cfg.objetivo[1:])
                     else:
                         tp = None
                         if cfg.objetivo == "sesion":
-                            tp = l[ia:k + 1].min() if dir_ == -1 else h[ia:k + 1].max()   # extremo opuesto que lleva la sesión
+                            tp = l[ia:k + 1].min() if dir_ == -1 else h[ia:k + 1].max()
                         if cfg.objetivo == "fvg":
                             lejos = [f for f in _fvgs(h, l, a, k) if f[1] == tipo]
                             lejos = [f for f in lejos if not np.any((l[f[0] + 1:k + 1] <= f[3]) & (h[f[0] + 1:k + 1] >= f[2]))]
                             if dir_ == -1:
-                                aba = [f[3] for f in lejos if f[3] < entrada]   # venta: FVG alcista sin rellenar debajo, borde alto
+                                aba = [f[3] for f in lejos if f[3] < entrada]
                                 tp = max(aba) if aba else None
                             else:
-                                arr = [f[2] for f in lejos if f[2] > entrada]   # compra: FVG bajista sin rellenar arriba, borde bajo
+                                arr = [f[2] for f in lejos if f[2] > entrada]
                                 tp = min(arr) if arr else None
                         if tp is None:
                             tp = rlo if dir_ == -1 else rhi
@@ -240,24 +240,29 @@ def backtest(m1, cfg: Cfg):
                         hm = hora_madrid(t_ent); hh = hm.hour + hm.minute / 60
                         if not any(a_ <= hh < b_ for a_, b_ in cfg.horas_madrid):
                             continue
+                    ev[key][2] = True
+                    igual = [x for x in tr_ventana if x["k"] == int(k) and x["dir"] == dir_]
+                    if igual:                        # el mismo movimiento rompió varios niveles: es UNA operación
+                        igual[0]["_niv"].add(nom); igual[0]["niveles"] = "+".join(sorted(igual[0]["_niv"]))
+                        continue
+                    if cfg.una_abierta and tr_ventana and t_ent < max(x["t_sal"] for x in tr_ventana):
+                        continue                     # ya hay una operación abierta
                     i_ent = int(np.searchsorted(m1["t"], t_ent))
                     if i_ent >= len(m1["t"]):
                         continue
                     px, motivo, ts = _salida(m1, i_ent, dir_, entrada, sl, tp, base + tf_ * 3600 + cfg.espera_h * 3600)
                     r = ((px - entrada) * dir_ - cfg.coste) / riesgo
-                    trades.append({"t": t_ent, "dir": dir_, "entrada": entrada, "sl": sl, "tp": tp, "salida": px,
-                                   "motivo": motivo, "R": r, "riesgo": riesgo, "t_sal": int(ts),
-                                   "niveles": "+".join(sorted(s[2])),
-                                   "k": int(k), "i3": int(ok[0]), "s0": int(s[0]), "lo_g": ok[1], "hi_g": ok[2], "lvl": s[3],
-                                   # características de la señal (para buscar filtros)
-                                   "f_stop": riesgo, "f_hueco": ok[2] - ok[1], "f_profund": abs(s[1] - s[3]),
-                                   "f_barras_barrido": k - s[0], "f_edad_hueco": k - ok[0],
-                                   "f_cuerpo": abs(c[k] - o[k]), "f_rango": rhi - rlo,
-                                   "f_hora": (t_ent % 86400) / 3600.0, "f_sesion": 0 if ti < 8 else 1,
-                                   "f_dow": int((t_ent // 86400 + 3) % 7),
-                                   "f_dist_obj_R": abs(tp - entrada) / riesgo})
-                    tomada = True
-                    break
+                    tr = {"t": t_ent, "dir": dir_, "entrada": entrada, "sl": sl, "tp": tp, "salida": px,
+                          "motivo": motivo, "R": r, "riesgo": riesgo, "t_sal": int(ts), "_niv": {nom}, "niveles": nom,
+                          "k": int(k), "i3": int(ok[0]), "s0": int(s0), "lo_g": ok[1], "hi_g": ok[2], "lvl": nivel,
+                          "f_stop": riesgo, "f_hueco": ok[2] - ok[1], "f_profund": abs(ext - nivel),
+                          "f_barras_barrido": k - s0, "f_edad_hueco": k - ok[0],
+                          "f_cuerpo": abs(c[k] - o[k]), "f_rango": rhi - rlo,
+                          "f_hora": (t_ent % 86400) / 3600.0, "f_sesion": 0 if ti < 8 else 1,
+                          "f_dow": int((t_ent // 86400 + 3) % 7),
+                          "f_dist_obj_R": abs(tp - entrada) / riesgo}
+                    tr_ventana.append(tr)
+            trades.extend(tr_ventana)
     return trades
 
 
