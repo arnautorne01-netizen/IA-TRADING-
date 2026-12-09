@@ -100,7 +100,8 @@ def operar(s, zlo, zhi, tz, iz):
     px, mo, tsal = _salida(m1, ient, s, s * entrada, s * sl_v, s * tp, t_ent + 12 * 3600)
     R = ((px - s * entrada) * s - COSTE) / riesgo
     return dict(t=t_ent, year=hm.year, dir=s, tf=tf, zlo=s * zlo, zhi=s * zhi, risk=riesgo / PIP,
-                R=R, w=1 if mo == "TP" else 0, t_sal=int(tsal), hora=hm.hour + hm.minute / 60)
+                R=R, w=1 if mo == "TP" else 0, t_sal=int(tsal), hora=hm.hour + hm.minute / 60,
+                entrada=s * entrada, sl=s * sl_v, tp=s * tp, ttoque=ttoque, zlo_p=zlo, zhi_p=zhi)
 
 
 def main(out):
