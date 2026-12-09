@@ -22,6 +22,7 @@ ZLOOK = float(os.environ.get('ZLOOK', 24))
 CUERPO = float(os.environ.get('CUERPO', 0))    # cuerpo mínimo (pips) de la vela que rompe el iFVG
 FVGMIN = float(os.environ.get('FVGMIN', 0))    # tamaño mínimo (pips) del FVG que se invierte
 ZCERCA = float(os.environ.get('ZCERCA', 8))    # distancia máxima (pips) entre la entrada y el borde de la zona
+IFZ = int(os.environ.get('IFZ', 1))            # 1 = el FVG invertido debe formarse EN la zona (tras el toque) y solaparse con ella
 ZMAX = float(os.environ.get('ZMAX', 99))       # anchura máxima (pips) de la zona
 lim_d, _hl = _grupos(m1, False)         # el día de forex empieza a las 17:00 de Nueva York
 
@@ -97,9 +98,9 @@ def probar(s, ts, jt, zlo, zhi, tag, dist, objetivo, kcrt, rows, j1):
         fv = []
         for k in range(ia, min(ib, len(t))):
             if t[k] - t[k - 1] > tf * 60 * 3: continue
-            if hh[k] < ll[k - 2] and t[k - 2] >= T[jt] - 3 * tf * 60 and (ll[k - 2] - hh[k]) >= FVGMIN * PIP: fv.append((k, ll[k - 2]))
+            if hh[k] < ll[k - 2] and t[k - 2] >= T[jt] - 3 * tf * 60 and (ll[k - 2] - hh[k]) >= FVGMIN * PIP and (not IFZ or (t[k - 2] >= T[jt] - tf * 60 and hh[k] <= zhi + 2 * PIP and ll[k - 2] >= zlo - 2 * PIP)): fv.append((k, ll[k - 2], hh[k], t[k - 2]))
             hecho = False
-            for (i3, top) in fv:
+            for (i3, top, fbot, ft) in fv:
                 if k > i3 and cc[k] > top and ho[k] <= top and np.all(cc[i3 + 1:k] <= top) and (cc[k] - ho[k]) >= CUERPO * PIP and (cc[k] - ho[k]) >= FUERZA * (np.mean(np.abs(cc[max(0, k - 10):k] - ho[max(0, k - 10):k])) + 1e-12):
                     ient = int(np.searchsorted(T, end[k]))
                     if ient >= j1: break
@@ -110,7 +111,7 @@ def probar(s, ts, jt, zlo, zhi, tag, dist, objetivo, kcrt, rows, j1):
                     row = dict(t=int(end[k]), year=int(np.datetime64(int(end[k]), 's').astype('datetime64[Y]').astype(int)) + 1970, dir=s, tf=tf,
                                crt=kcrt, zona=tag, dist=dist, risk=riesgo / PIP, rr_crt=(objetivo - entrada) / riesgo,
                                x_ts=int(ts), x_jt=int(T[jt]), x_zlo=s * (zlo if s == 1 else zhi), x_zhi=s * (zhi if s == 1 else zlo),
-                               x_obj=s * objetivo, x_ent=s * entrada, x_sl=s * sl_v)
+                               x_obj=s * objetivo, x_fh=s * (top if s == 1 else fbot), x_fl=s * (fbot if s == 1 else top), x_ft=int(ft), x_kt=int(t[k]), x_ent=s * entrada, x_sl=s * sl_v)
                     for R in (0.5, 1.0, 2.0, "crt"):
                         rr = (objetivo - entrada) / riesgo if R == "crt" else R
                         tp_v = entrada + rr * riesgo

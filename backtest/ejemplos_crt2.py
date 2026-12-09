@@ -46,6 +46,10 @@ for n, ix in enumerate(sel, 1):
     velas(b, TF[tf], z0, z1, w)
     b.add_patch(Rectangle((dd(r.x_jt) - 0.01, r.x_zlo), dd(z1) - dd(r.x_jt) + 0.01, r.x_zhi - r.x_zlo, fc="#3b82f6", alpha=0.35, ec="#1d4ed8", zorder=1))
     b.text(dd(z0), r.x_zhi, f" {r.zona}", color="#1d4ed8", fontsize=11, va="bottom", fontweight="bold")
+    if "x_fh" in r and not pd.isna(r.x_fh):                      # el FVG que se invierte (iFVG) y la vela que lo traspasa con cuerpo
+        b.add_patch(Rectangle((dd(r.x_ft), r.x_fl), dd(r.t) - dd(r.x_ft), r.x_fh - r.x_fl, fc="#f59e0b", alpha=0.45, ec="#b45309", zorder=2))
+        b.text(dd(r.x_ft), r.x_fh if r.dir == -1 else r.x_fl, f" iFVG {tf}m", color="#b45309", fontsize=11, fontweight="bold", va="bottom" if r.dir == -1 else "top")
+        b.annotate("cierre con cuerpo", (dd(r.t), r.x_ent), xytext=(dd(r.t) - 0.012, r.x_ent + (6e-4 if r.dir == 1 else -6e-4)), fontsize=9, arrowprops=dict(arrowstyle="->"))
     xi, xo = dd(r.t), dd(min(tsal, z1))
     b.hlines(r.x_ent, xi, xo, colors="k", lw=1.2); b.text(xo, r.x_ent, " entrada", fontsize=9, va="center")
     b.hlines(r.x_sl, xi, xo, colors=ROJO, lw=2); b.text(xo, r.x_sl, " stop", color=ROJO, fontsize=9, va="center")
