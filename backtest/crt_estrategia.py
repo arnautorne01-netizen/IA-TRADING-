@@ -13,6 +13,7 @@ from motor import _salida, _grupos
 import numpy as np, pandas as pd
 PIP = 1e-4; COSTE = 0.3 * PIP
 DMAX = float(os.environ.get("DMAX", 30)); DMIN = 3.0
+PROG = float(os.environ.get('PROG', 5))
 m1 = cargar("EURUSD"); T = m1["t"]
 CRTH = (3, 4, 6, 8, 12, 24)
 ZLOOK = float(os.environ.get('ZLOOK', 24))
@@ -28,7 +29,8 @@ def remuestrear_ny(d, k):
 
 CRT = {k: remuestrear_ny(m1, k) for k in CRTH}   # 24h = vela diaria (17:00 NY)
 HTFS = (5, 15, 30, 60)
-HTF = {k: remuestrear(m1, k) for k in HTFS}
+OBTFS = (1, 3, 5, 15, 30, 60)
+HTF = {k: remuestrear(m1, k) for k in OBTFS}
 LTF = {k: remuestrear(m1, k) for k in (1, 3, 5)}
 for D in (*CRT.values(), *HTF.values(), *LTF.values()): D.setdefault("end", D["t"] + 60)
 
@@ -37,11 +39,11 @@ def vt(d, s):
 
 def zonas(s, t0, t1):
     out = []
-    for k in HTFS:
+    for k in OBTFS:
         D = vt(HTF[k], s); t, end, o, h, l, c = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
         i0 = int(np.searchsorted(end, t0)); i1 = int(np.searchsorted(end, t1, side="right"))
         for i in range(max(i0, 2), i1):
-            if l[i] > h[i - 2] and l[i] - h[i - 2] >= 1.0 * PIP: out.append((h[i - 2], l[i], f"FVG M{k}", end[i]))
+            if k in HTFS and l[i] > h[i - 2] and l[i] - h[i - 2] >= 1.0 * PIP: out.append((h[i - 2], l[i], f"FVG M{k}", end[i]))
             if i + 1 < i1 and c[i] < o[i] and c[i + 1] > h[i] and h[i] - l[i] >= 1.0 * PIP: out.append((l[i], h[i], f"OB M{k}", end[i + 1]))
     return out
 
@@ -50,6 +52,7 @@ def trade(s, ts, tend, objetivo, kcrt, rows):
     j0 = int(np.searchsorted(T, ts)); j1 = int(np.searchsorted(T, tend))
     if j1 - j0 < 10: return
     cands = []
+    Emx = np.maximum.accumulate(h[j0:j1])
     for zlo, zhi, tag, zend in zonas(s, ts - ZLOOK * 3600, tend):
         ja = max(j0, int(np.searchsorted(T, zend)))
         if ja >= j1: continue
@@ -57,6 +60,7 @@ def trade(s, ts, tend, objetivo, kcrt, rows):
         if not tocar.any(): continue
         jt = ja + int(np.argmax(tocar))
         dist = (objetivo - zhi) / PIP
+        if Emx[jt - j0] - zhi < PROG * PIP: continue      # el precio iba hacia el CRT y retrocede hasta la zona
         if not (DMIN <= dist <= DMAX): continue
         cands.append((jt, zlo, zhi, tag, dist))
     cands.sort(key=lambda x: x[0])
