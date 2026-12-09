@@ -9,7 +9,7 @@ Uso: python3 -I crt_estrategia.py <salida.pkl>
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from motor import *
-from motor import _salida, _grupos
+from motor import _salida, _grupos, _MAD
 import numpy as np, pandas as pd
 PIP = 1e-4; COSTE = 0.3 * PIP
 DMAX = float(os.environ.get("DMAX", 30)); DMIN = 3.0
@@ -23,6 +23,7 @@ CUERPO = float(os.environ.get('CUERPO', 0))    # cuerpo mínimo (pips) de la vel
 FVGMIN = float(os.environ.get('FVGMIN', 0))    # tamaño mínimo (pips) del FVG que se invierte
 ZCERCA = float(os.environ.get('ZCERCA', 8))    # distancia máxima (pips) entre la entrada y el borde de la zona
 IFZ = int(os.environ.get('IFZ', 1))            # 1 = el FVG invertido debe formarse EN la zona (tras el toque) y solaparse con ella
+NOCRT = int(os.environ.get('NOCRT', 0))        # 1 = sin objetivo CRT: zona (FVG/OB) + iFVG en la ventana de Londres, dos direcciones
 ZMAX = float(os.environ.get('ZMAX', 99))       # anchura máxima (pips) de la zona
 lim_d, _hl = _grupos(m1, False)         # el día de forex empieza a las 17:00 de Nueva York
 
@@ -68,7 +69,7 @@ def trade(s, ts, tend, objetivo, kcrt, rows):
         jt = ja + int(np.argmax(tocar))
         dist = (objetivo - zhi) / PIP
         if Emx[jt - j0] - zhi < PROG * PIP: continue      # el precio iba hacia el CRT y retrocede hasta la zona
-        if not (DMIN <= dist <= DMAX): continue
+        if not NOCRT and not (DMIN <= dist <= DMAX): continue
         cands.append((jt, zlo, zhi, tag, dist, ja))
     if CONF:
         comb = []
@@ -122,7 +123,21 @@ def probar(s, ts, jt, zlo, zhi, tag, dist, objetivo, kcrt, rows, j1):
                     rows.append(row); hecho = True; break
             if hecho: break
 
+def main_nocrt(out):
+    import datetime as dt
+    rows = []
+    d0 = dt.datetime.fromtimestamp(int(T[0]), _MAD).replace(hour=0, minute=0, second=0, microsecond=0)
+    while int(d0.timestamp()) < int(T[-1]):
+        if d0.weekday() < 5:
+            ts = int(d0.replace(hour=3).timestamp()); tend = int(d0.replace(hour=11).timestamp())
+            for s in (1, -1): trade(s, ts, tend, 1e9 if s == 1 else 1e9, 0, rows)
+        d0 += dt.timedelta(days=1)
+    df = pd.DataFrame(rows)
+    if len(df): df = df.sort_values(["t", "tf"]).drop_duplicates(["t", "dir", "tf"])
+    df.to_pickle(out); print(len(df), "operaciones sin CRT")
+
 def main(out):
+    if NOCRT: return main_nocrt(out)
     rows = []
     for kc, D in CRT.items():
         t, end, o, h, l, c = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
