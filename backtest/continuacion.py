@@ -11,6 +11,7 @@ from motor import *
 from motor import _salida, _grupos, _previo
 import numpy as np, pandas as pd
 PIP = 1e-4
+IMP = float(os.environ.get('IMP', 8)); VENT = float(os.environ.get('VENT', 180))
 m1 = cargar("EURUSD"); T = m1["t"]
 lim_d, hl_d = _grupos(m1, False); lim_s, hl_s = _grupos(m1, True)
 HTF = {}
@@ -35,8 +36,8 @@ def zonas(htf_v, tag, t0, t1, mid):
     for i in range(max(i0, 2), i1):
         if l[i] > h[i - 2]:
             lo, hi = h[i - 2], l[i]
-            if lo < mid: out.append((lo, min(hi, mid), tag + "fvg"))
-        if i + 1 < i1 and c[i] < o[i] and c[i + 1] > h[i] and l[i] < mid:
+            if lo < mid and min(hi, mid) - lo >= 3 * PIP: out.append((lo, min(hi, mid), tag + "fvg"))
+        if i + 1 < i1 and c[i] < o[i] and c[i + 1] > h[i] and l[i] < mid and min(h[i], mid) - l[i] >= 3 * PIP:
             out.append((l[i], min(h[i], mid), tag + "ob"))
     return out
 
@@ -68,7 +69,7 @@ def evaluar(s, kb, nivel, tf, LB, imp_min, fuerza, rows):
     if l[jt:jt + 1].min() < orig: return
     D = vista_tf(LTF[tf], s); t, end, ho, hh, ll, cc = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
     ia = max(int(np.searchsorted(t, T[jt] - 3 * tf * 60)), 3)
-    ib = int(np.searchsorted(end, T[jt] + 3 * 3600, side="right"))
+    ib = int(np.searchsorted(end, T[jt] + VENT * 60, side="right"))
     fv = []
     for k in range(ia, min(ib, len(t))):
         if t[k] - t[k - 1] > tf * 60 * 3: continue
@@ -125,7 +126,7 @@ def main(out):
                 kb = j0 + 1 + int(idx[0])
                 for tf in (1, 3, 5):
                     for LB in (3, 6):
-                        evaluar(s, kb, nom, tf, LB, 8, 1.0, rows)
+                        evaluar(s, kb, nom, tf, LB, IMP, 1.0, rows)
     pd.DataFrame(rows).to_pickle(out); print(len(rows), "operaciones")
 
 if __name__ == "__main__":
