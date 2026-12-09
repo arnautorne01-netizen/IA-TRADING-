@@ -14,7 +14,8 @@ import numpy as np, pandas as pd
 PIP = 1e-4; COSTE = 0.3 * PIP
 DMAX = float(os.environ.get("DMAX", 30)); DMIN = 3.0
 m1 = cargar("EURUSD"); T = m1["t"]
-CRTH = (3, 4, 6, 8, 12)
+CRTH = (3, 4, 6, 8, 12, 24)
+ZLOOK = float(os.environ.get('ZLOOK', 24))
 lim_d, _hl = _grupos(m1, False)         # el día de forex empieza a las 17:00 de Nueva York
 
 def remuestrear_ny(d, k):
@@ -25,7 +26,7 @@ def remuestrear_ny(d, k):
     return {"t": d["t"][ini], "o": d["o"][ini], "h": np.maximum.reduceat(d["h"], ini), "l": np.minimum.reduceat(d["l"], ini),
             "c": d["c"][fin - 1], "end": np.minimum(d["t"][fin - 1] + 60, d["t"][ini] + k * 3600)}
 
-CRT = {k: remuestrear_ny(m1, k) for k in CRTH}
+CRT = {k: remuestrear_ny(m1, k) for k in CRTH}   # 24h = vela diaria (17:00 NY)
 HTFS = (5, 15, 30, 60)
 HTF = {k: remuestrear(m1, k) for k in HTFS}
 LTF = {k: remuestrear(m1, k) for k in (1, 3, 5)}
@@ -48,8 +49,8 @@ def trade(s, ts, tend, objetivo, kcrt, rows):
     h = m1["h"] if s == 1 else -m1["l"]; l = m1["l"] if s == 1 else -m1["h"]
     j0 = int(np.searchsorted(T, ts)); j1 = int(np.searchsorted(T, tend))
     if j1 - j0 < 10: return
-    mejor = None
-    for zlo, zhi, tag, zend in zonas(s, ts - 3 * 3600, tend):
+    cands = []
+    for zlo, zhi, tag, zend in zonas(s, ts - ZLOOK * 3600, tend):
         ja = max(j0, int(np.searchsorted(T, zend)))
         if ja >= j1: continue
         tocar = l[ja:j1] <= zhi
@@ -57,9 +58,15 @@ def trade(s, ts, tend, objetivo, kcrt, rows):
         jt = ja + int(np.argmax(tocar))
         dist = (objetivo - zhi) / PIP
         if not (DMIN <= dist <= DMAX): continue
-        if mejor is None or jt < mejor[0]: mejor = (jt, zlo, zhi, tag, dist)
-    if mejor is None: return
-    jt, zlo, zhi, tag, dist = mejor
+        cands.append((jt, zlo, zhi, tag, dist))
+    cands.sort(key=lambda x: x[0])
+    for (jt, zlo, zhi, tag, dist) in cands:
+        n0 = len(rows)
+        probar(s, ts, jt, zlo, zhi, tag, dist, objetivo, kcrt, rows, j1)
+        if len(rows) > n0: break
+
+def probar(s, ts, jt, zlo, zhi, tag, dist, objetivo, kcrt, rows, j1):
+    h = m1["h"] if s == 1 else -m1["l"]; l = m1["l"] if s == 1 else -m1["h"]
     for tf in (1, 3, 5):
         D = vt(LTF[tf], s); t, end, ho, hh, ll, cc = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
         ia = max(int(np.searchsorted(t, T[jt] - 3 * tf * 60)), 3); ib = int(np.searchsorted(end, T[jt] + 45 * 60, side="right"))
@@ -103,8 +110,8 @@ def main(out):
             s = 1 if dn_sweep else -1                      # barrió el mínimo -> objetivo el máximo de la vela 1
             objetivo_v = hi1 if s == 1 else -lo1             # objetivo en la "vista" (siempre hacia arriba)
             ts = end[i]
-            tend = ts + 24 * 3600
-            for q in range(i + 1, min(i + 1 + 24 // kc + 2, n)):
+            tend = ts + max(24, 2 * kc) * 3600
+            for q in range(i + 1, min(i + 1 + max(24 // kc, 1) + 2, n)):
                 if c[q] > hi1 or c[q] < lo1: tend = min(tend, end[q]); break
             ja = int(np.searchsorted(T, ts)); jb = int(np.searchsorted(T, tend))
             if jb - ja < 10: continue
