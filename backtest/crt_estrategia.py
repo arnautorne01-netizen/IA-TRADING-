@@ -1,0 +1,108 @@
+"""CRT + FVG/OB HTF + iFVG LTF.
+1. CRT de 3h o más: la vela 2 supera el máx (o mín) de la vela 1 y cierra dentro; objetivo = lado contrario de la vela 1. Vive hasta que el precio supera el objetivo
+   o una vela cierra fuera del rango.
+2. Con el precio a menos de DMAX pips del objetivo, toca un FVG u OB (a favor del CRT) de M5 o superior.
+3. En LTF aparece un iFVG (FVG contrario invertido con cuerpo) -> entrada hacia el objetivo del CRT.
+4. Stop bajo/sobre el extremo del retroceso; objetivos 0.5R, 1R, 2R y el propio objetivo del CRT.
+Uso: python3 -I crt_estrategia.py <salida.pkl>
+"""
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from motor import *
+from motor import _salida
+import numpy as np, pandas as pd
+PIP = 1e-4; COSTE = 0.3 * PIP
+DMAX = float(os.environ.get("DMAX", 30)); DMIN = 3.0
+m1 = cargar("EURUSD"); T = m1["t"]
+CRTH = (3, 4, 6, 8, 12)
+CRT = {k: remuestrear(m1, 60 * k) for k in CRTH}
+HTFS = (5, 15, 30, 60)
+HTF = {k: remuestrear(m1, k) for k in HTFS}
+LTF = {k: remuestrear(m1, k) for k in (1, 3, 5)}
+for D in (*CRT.values(), *HTF.values(), *LTF.values()): D.setdefault("end", D["t"] + 60)
+
+def vt(d, s):
+    return dict(t=d["t"], end=d["end"], o=s * d["o"], c=s * d["c"], h=(d["h"] if s == 1 else -d["l"]), l=(d["l"] if s == 1 else -d["h"]))
+
+def zonas(s, t0, t1):
+    out = []
+    for k in HTFS:
+        D = vt(HTF[k], s); t, end, o, h, l, c = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
+        i0 = int(np.searchsorted(end, t0)); i1 = int(np.searchsorted(end, t1, side="right"))
+        for i in range(max(i0, 2), i1):
+            if l[i] > h[i - 2] and l[i] - h[i - 2] >= 1.0 * PIP: out.append((h[i - 2], l[i], f"FVG M{k}", end[i]))
+            if i + 1 < i1 and c[i] < o[i] and c[i + 1] > h[i] and h[i] - l[i] >= 1.0 * PIP: out.append((l[i], h[i], f"OB M{k}", end[i + 1]))
+    return out
+
+def trade(s, ts, tend, objetivo, kcrt, rows):
+    h = m1["h"] if s == 1 else -m1["l"]; l = m1["l"] if s == 1 else -m1["h"]
+    j0 = int(np.searchsorted(T, ts)); j1 = int(np.searchsorted(T, tend))
+    if j1 - j0 < 10: return
+    mejor = None
+    for zlo, zhi, tag, zend in zonas(s, ts - 3 * 3600, tend):
+        ja = max(j0, int(np.searchsorted(T, zend)))
+        if ja >= j1: continue
+        tocar = l[ja:j1] <= zhi
+        if not tocar.any(): continue
+        jt = ja + int(np.argmax(tocar))
+        dist = (objetivo - zhi) / PIP
+        if not (DMIN <= dist <= DMAX): continue
+        if mejor is None or jt < mejor[0]: mejor = (jt, zlo, zhi, tag, dist)
+    if mejor is None: return
+    jt, zlo, zhi, tag, dist = mejor
+    for tf in (1, 3, 5):
+        D = vt(LTF[tf], s); t, end, ho, hh, ll, cc = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
+        ia = max(int(np.searchsorted(t, T[jt] - 3 * tf * 60)), 3); ib = int(np.searchsorted(end, T[jt] + 90 * 60, side="right"))
+        fv = []
+        for k in range(ia, min(ib, len(t))):
+            if t[k] - t[k - 1] > tf * 60 * 3: continue
+            if hh[k] < ll[k - 2] and t[k - 2] >= T[jt] - 3 * tf * 60: fv.append((k, ll[k - 2]))
+            hecho = False
+            for (i3, top) in fv:
+                if k > i3 and cc[k] > top and ho[k] <= top and np.all(cc[i3 + 1:k] <= top):
+                    ient = int(np.searchsorted(T, end[k]))
+                    if ient >= j1: break
+                    entrada = cc[k]; sl_v = l[jt:ient].min() - 0.2 * PIP; riesgo = entrada - sl_v
+                    if not (1.0 * PIP <= riesgo <= 40 * PIP) or objetivo <= entrada: break
+                    row = dict(t=int(end[k]), year=int(np.datetime64(int(end[k]), 's').astype('datetime64[Y]').astype(int)) + 1970, dir=s, tf=tf,
+                               crt=kcrt, zona=tag, dist=dist, risk=riesgo / PIP, rr_crt=(objetivo - entrada) / riesgo,
+                               x_ts=int(ts), x_jt=int(T[jt]), x_zlo=s * (zlo if s == 1 else zhi), x_zhi=s * (zhi if s == 1 else zlo),
+                               x_obj=s * objetivo, x_ent=s * entrada, x_sl=s * sl_v)
+                    for R in (0.5, 1.0, 2.0, "crt"):
+                        rr = (objetivo - entrada) / riesgo if R == "crt" else R
+                        tp_v = entrada + rr * riesgo
+                        px, mo, tsal = _salida(m1, ient, s, s * entrada, s * sl_v, s * tp_v, int(end[k]) + 12 * 3600)
+                        row[f"R{R}"] = ((px - s * entrada) * s - COSTE) / riesgo; row[f"w{R}"] = 1 if mo == "TP" else 0; row[f"s{R}"] = int(tsal)
+                    row["x_tp2"] = s * (entrada + 2 * riesgo)
+                    hm = hora_madrid(int(end[k])); row["hora"] = hm.hour + hm.minute / 60
+                    rows.append(row); hecho = True; break
+            if hecho: break
+
+def main(out):
+    rows = []
+    for kc, D in CRT.items():
+        t, end, o, h, l, c = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
+        n = len(t)
+        for i in range(2, n - 1):
+            if t[i] - t[i - 1] > kc * 3600 * 2: continue
+            hi1, lo1 = h[i - 1], l[i - 1]
+            up_sweep = h[i] > hi1; dn_sweep = l[i] < lo1
+            if up_sweep == dn_sweep or not (lo1 <= c[i] <= hi1): continue
+            s = 1 if dn_sweep else -1                      # barrió el mínimo -> objetivo el máximo de la vela 1
+            objetivo_v = hi1 if s == 1 else -lo1             # objetivo en la "vista" (siempre hacia arriba)
+            ts = end[i]
+            tend = ts + 24 * 3600
+            for q in range(i + 1, min(i + 1 + 24 // kc + 2, n)):
+                if c[q] > hi1 or c[q] < lo1: tend = min(tend, end[q]); break
+            ja = int(np.searchsorted(T, ts)); jb = int(np.searchsorted(T, tend))
+            if jb - ja < 10: continue
+            hv = m1["h"][ja:jb] if s == 1 else -m1["l"][ja:jb]
+            ok = hv >= objetivo_v
+            if ok.any(): tend = min(tend, int(T[ja + int(np.argmax(ok))]))
+            trade(s, ts, tend, objetivo_v, kc, rows)
+    df = pd.DataFrame(rows)
+    if len(df): df = df.sort_values(["t", "tf"]).drop_duplicates(["t", "dir", "tf"])
+    df.to_pickle(out); print(len(df), "operaciones")
+
+if __name__ == "__main__":
+    main(sys.argv[1])
