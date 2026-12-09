@@ -102,11 +102,16 @@ def main(out):
     for kc, D in CRT.items():
         t, end, o, h, l, c = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
         n = len(t)
-        for i in range(2, n - 1):
-            if t[i] - t[i - 1] > kc * 3600 * 2: continue
-            hi1, lo1 = h[i - 1], l[i - 1]
+        for i1 in range(1, n - 2):                            # i1 = vela 1; la vela 2 es la primera que supera su máximo o mínimo (puede haber velas interiores entre medias)
+            if t[i1 + 1] - t[i1] > kc * 3600 * 2: continue
+            hi1, lo1 = h[i1], l[i1]
+            i = None
+            for q in range(i1 + 1, min(i1 + 1 + 40, n)):
+                if h[q] > hi1 or l[q] < lo1: i = q; break
+                if not (lo1 < c[q] < hi1): break
+            if i is None or i >= n - 1: continue
             up_sweep = h[i] > hi1; dn_sweep = l[i] < lo1
-            if up_sweep == dn_sweep or not (lo1 <= c[i] <= hi1): continue
+            if up_sweep == dn_sweep or not (lo1 < c[i] < hi1): continue    # barre los dos lados: se ignora; debe cerrar DENTRO (no en el extremo)
             s = 1 if dn_sweep else -1                      # barrió el mínimo -> objetivo el máximo de la vela 1
             objetivo_v = hi1 if s == 1 else -lo1             # objetivo en la "vista" (siempre hacia arriba)
             ts = end[i]
