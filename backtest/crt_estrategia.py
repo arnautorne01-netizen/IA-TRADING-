@@ -24,6 +24,8 @@ FVGMIN = float(os.environ.get('FVGMIN', 0))    # tamaño mínimo (pips) del FVG 
 ZCERCA = float(os.environ.get('ZCERCA', 8))    # distancia máxima (pips) entre la entrada y el borde de la zona
 IFZ = int(os.environ.get('IFZ', 1))            # 1 = el FVG invertido debe formarse EN la zona (tras el toque) y solaparse con ella
 NOCRT = int(os.environ.get('NOCRT', 0))        # 1 = sin objetivo CRT: zona (FVG/OB) + iFVG en la ventana de Londres, dos direcciones
+TMAX = float(os.environ.get('TMAX', 45))        # minutos máximos entre el toque de la zona y la entrada (reacción rápida)
+RMIN = float(os.environ.get('RMIN', 1.0))        # stop mínimo en pips
 ZMAX = float(os.environ.get('ZMAX', 99))       # anchura máxima (pips) de la zona
 lim_d, _hl = _grupos(m1, False)         # el día de forex empieza a las 17:00 de Nueva York
 
@@ -95,7 +97,7 @@ def probar(s, ts, jt, zlo, zhi, tag, dist, objetivo, kcrt, rows, j1):
     h = m1["h"] if s == 1 else -m1["l"]; l = m1["l"] if s == 1 else -m1["h"]
     for tf in (1, 3, 5):
         D = vt(LTF[tf], s); t, end, ho, hh, ll, cc = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
-        ia = max(int(np.searchsorted(t, T[jt] - 3 * tf * 60)), 3); ib = int(np.searchsorted(end, T[jt] + 45 * 60, side="right"))
+        ia = max(int(np.searchsorted(t, T[jt] - 3 * tf * 60)), 3); ib = int(np.searchsorted(end, T[jt] + TMAX * 60, side="right"))
         fv = []
         for k in range(ia, min(ib, len(t))):
             if t[k] - t[k - 1] > tf * 60 * 3: continue
@@ -108,7 +110,7 @@ def probar(s, ts, jt, zlo, zhi, tag, dist, objetivo, kcrt, rows, j1):
                     if np.any(cc[ia:k + 1] < zlo) and (cc[ia:k + 1] < zlo).any(): break   # la zona se rompió (cierre al otro lado)
                     if abs(cc[k] - zhi) > ZCERCA * PIP or (zhi - zlo) > ZMAX * PIP: break                                       # la entrada debe estar junto a la zona
                     entrada = cc[k]; sl_v = l[jt:ient].min() - 0.2 * PIP; riesgo = entrada - sl_v
-                    if not (1.0 * PIP <= riesgo <= 40 * PIP) or objetivo <= entrada: break
+                    if not (RMIN * PIP <= riesgo <= 40 * PIP) or objetivo <= entrada: break
                     row = dict(t=int(end[k]), year=int(np.datetime64(int(end[k]), 's').astype('datetime64[Y]').astype(int)) + 1970, dir=s, tf=tf,
                                crt=kcrt, zona=tag, dist=dist, risk=riesgo / PIP, rr_crt=(objetivo - entrada) / riesgo,
                                x_ts=int(ts), x_jt=int(T[jt]), x_zlo=s * (zlo if s == 1 else zhi), x_zhi=s * (zhi if s == 1 else zlo),
