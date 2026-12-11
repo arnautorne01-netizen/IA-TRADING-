@@ -95,13 +95,13 @@ def primer_ifvg(s, zlo, zhi, ttoque):
                 ok = hh[k] < ll[k - 2] and t[k - 2] >= ttoque - tf * 60 and (ll[k - 2] - hh[k]) >= FVGMIN * PIP \
                     and hh[k] <= zhi + 2 * PIP and ll[k - 2] >= zlo - 2 * PIP
             if ok:
-                fv.append((k, ll[k - 2]))
+                fv.append((k, ll[k - 2], hh[k], int(t[k - 2])))
             hit = False
-            for (i3, top) in fv:
+            for (i3, top, fbot, ft) in fv:
                 if k > i3 and end[k] > ttoque and cc[k] > top and ho[k] <= top and np.all(cc[i3 + 1:k] <= top) \
                         and (cc[k] - ho[k]) >= CUERPO * PIP \
                         and (cc[k] - ho[k]) >= FUERZA * (np.mean(np.abs(cc[max(0, k - 10):k] - ho[max(0, k - 10):k])) + 1e-12):
-                    best = (int(end[k]), float(cc[k]), tf, float(ll[k]), float(ll[i3 - 2:k + 1].min()))
+                    best = (int(end[k]), float(cc[k]), tf, float(ll[k]), float(ll[i3 - 2:k + 1].min()), float(top), float(fbot), ft)
                     hit = True; break
             if hit: break
     return best
@@ -117,7 +117,7 @@ def operar(s, zlo, zhi, tz, ktf):
     if cm[jt] < zlo: return None                                   # atraviesa la zona entera en el toque
     ifv = primer_ifvg(s, zlo, zhi, int(T[jt]))
     if ifv is None: return None
-    t_ent, entrada, tf, low_vela, low_ifvg = ifv
+    t_ent, entrada, tf, low_vela, low_ifvg, ftop, fbot, ft = ifv
     ient = int(np.searchsorted(T, t_ent))
     if ient >= len(T) - 2: return None
     if lm[jt:ient].min() < zlo: return None                         # la reacción debe ocurrir dentro del vacío (sin atravesarlo)
@@ -131,7 +131,7 @@ def operar(s, zlo, zhi, tz, ktf):
     hm = hora_madrid(t_ent)
     return dict(t=t_ent, year=hm.year, dir=s, tf=tf, htf=ktf, risk=riesgo / PIP, R=((px - s * entrada) * s - COSTE) / riesgo,
                 w=1 if mo == "TP" else 0, t_sal=int(tsal), hora=hm.hour + hm.minute / 60,
-                entrada=s * entrada, sl=s * sl_v, tp=s * tp, ttoque=int(T[jt]), zlo=s * zlo, zhi=s * zhi)
+                entrada=s * entrada, sl=s * sl_v, tp=s * tp, ttoque=int(T[jt]), zlo=s * zlo, zhi=s * zhi, f_a=s * ftop, f_b=s * fbot, f_t=ft)
 
 
 def main(out):
