@@ -17,6 +17,9 @@ FVGMIN_Z = float(E("FVGMIN_Z", 1)); RR = float(E("RR", 2)); ESPERA = float(E("ES
 FUERZA = float(E("FUERZA", 1.2)); CUERPO = float(E("CUERPO", 1)); FVGMIN = float(E("FVGMIN", 0.5))
 RMIN = float(E("RMIN", 1)); RMAX = float(E("RMAX", 40)); BUFP = 0.2 * PIP; SLMODE = E("SLMODE", "vela")
 TFS = tuple(int(x) for x in E("TF", "3").split(","))
+TMAX = float(E("TMAX", 45))          # minutos máximos entre el toque de la zona y la entrada
+LIQ = int(E("LIQ", 1))               # 1 = el FVG solo vale si antes hubo toma de liquidez (sesión, día anterior o semana anterior)
+LIQH = float(E("LIQH", 4))           # horas antes del FVG en las que se busca la toma de liquidez
 
 m1 = cargar(PAR); T = m1["t"]
 HTF = {}
@@ -25,6 +28,39 @@ for k in HTFS:
 LTF = {}
 for k in TFS:
     D = dict(remuestrear(m1, k)); D.setdefault("end", D["t"] + k * 60); LTF[k] = D
+
+
+# ---- niveles de liquidez: sesiones (Madrid), día anterior y semana anterior (día de forex: 17:00 Nueva York) ----
+_ts = pd.to_datetime(T, unit="s", utc=True)
+_mad = _ts.tz_convert("Europe/Madrid"); _hm = _mad.hour.values + _mad.minute.values / 60.0; _dm = _mad.normalize()
+_ny = _ts.tz_convert("America/New_York") + pd.Timedelta(hours=7)
+_dia = _ny.normalize().tz_localize(None); _iso = _ny.isocalendar(); _sem = (_iso.year.values * 100 + _iso.week.values)
+NIV = []                                  # (t_creado, alto, bajo, nombre)
+_g = pd.DataFrame(dict(t=T, h=m1["h"], l=m1["l"], dm=_dm, hm=_hm, dia=_dia, sem=_sem))
+for nom, (a, b) in {"Asia": (2, 5), "Londres": (8, 11), "NY": (13, 16)}.items():
+    x = _g[(_g.hm >= a) & (_g.hm < b)].groupby("dm").agg(t=("t", "max"), h=("h", "max"), l=("l", "min"))
+    NIV += [(int(r.t) + 60, r.h, r.l, nom) for r in x.itertuples()]
+for col, nom in (("dia", "PD"), ("sem", "PW")):
+    x = _g.groupby(col).agg(t=("t", "max"), h=("h", "max"), l=("l", "min"))
+    NIV += [(int(r.t) + 60, r.h, r.l, nom) for r in x.itertuples()]
+NIV.sort(); NIV_T = np.array([n[0] for n in NIV])
+
+
+def toma_liquidez(s, tz):
+    """¿Hubo barrido de un nivel (bajo para largos, alto para cortos) en las LIQH horas antes de tz? Devuelve el nombre o None."""
+    w0 = tz - LIQH * 3600
+    i1 = int(np.searchsorted(NIV_T, tz)); i0 = int(np.searchsorted(NIV_T, tz - 8 * 86400))
+    vistos = set()
+    for i in range(i1 - 1, i0 - 1, -1):
+        tc, hi, lo, nom = NIV[i]
+        if nom in vistos: continue                      # solo el nivel más reciente de cada tipo
+        if nom in ("Asia", "Londres", "NY") and tc < tz - 24 * 3600: continue
+        vistos.add(nom)
+        a = int(np.searchsorted(T, max(tc, w0))); b = int(np.searchsorted(T, tz))
+        if b <= a: continue
+        if s == 1 and m1["l"][a:b].min() < lo: return nom
+        if s == -1 and m1["h"][a:b].max() > hi: return nom
+    return None
 
 
 def vt(d, s):
@@ -47,7 +83,7 @@ def primer_ifvg(s, zlo, zhi, ttoque):
     for tf in TFS:
         D = vt(LTF[tf], s); t, end, ho, hh, ll, cc = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
         ia = max(int(np.searchsorted(t, ttoque - 3 * tf * 60)), 3)
-        ib = int(np.searchsorted(end, ttoque + 12 * 3600, side="right")); fv = []
+        ib = int(np.searchsorted(end, ttoque + TMAX * 60, side="right")); fv = []
         for k in range(ia, min(ib, len(t))):
             if best is not None and int(end[k]) >= best[0]: break
             if t[k] - t[k - 1] > tf * 60 * 3: continue
@@ -95,8 +131,10 @@ def main(out):
     rows = []
     for s in (1, -1):
         for (zlo, zhi, tz, k) in zonas(s):
+            liq = toma_liquidez(s, tz) if LIQ else "-"
+            if not liq: continue
             r = operar(s, zlo, zhi, tz, k)
-            if r: rows.append(r)
+            if r: r["liq"] = liq; rows.append(r)
     df = pd.DataFrame(rows)
     if len(df):
         df = df.sort_values(["t", "htf"], ascending=[True, False]).drop_duplicates(["t", "dir"]).reset_index(drop=True)
