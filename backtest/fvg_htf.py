@@ -15,7 +15,7 @@ PAR = E("PAR", "EURUSD"); PIP = 1e-4; COSTE = float(E("COSTE", 0.3)) * PIP
 HTFS = tuple(int(x) for x in E("HTFS", "15,30,60,120,180,240").split(","))
 FVGMIN_Z = float(E("FVGMIN_Z", 1)); RR = float(E("RR", 2)); ESPERA = float(E("ESPERA_H", 24)) * 3600
 FUERZA = float(E("FUERZA", 1.2)); CUERPO = float(E("CUERPO", 1)); FVGMIN = float(E("FVGMIN", 0.5))
-RMIN = float(E("RMIN", 1)); RMAX = float(E("RMAX", 40)); BUFP = 0.2 * PIP; SLMODE = E("SLMODE", "vela")
+RMIN = float(E("RMIN", 1)); RMAX = float(E("RMAX", 40)); BUFP = 0.2 * PIP; SLMODE = E("SLMODE", "vela"); SLBUF = float(E("SLBUF", 0.5))
 TFS = tuple(int(x) for x in E("TF", "3").split(","))
 POS = E("POS", "fuera")              # fuera = el FVG de LTF que se invierte está por encima del FVG alcista (por debajo del bajista); dentro = solapado con la zona
 PRE = float(E("PRE", 120))           # minutos antes del toque en los que puede haberse formado el FVG de LTF (en la llegada a la zona)
@@ -123,6 +123,7 @@ def operar(s, zlo, zhi, tz, ktf):
     if lm[jt:ient].min() < zlo: return None                         # la reacción debe ocurrir dentro del vacío (sin atravesarlo)
     if SLMODE == "vela": sl_v = low_vela - BUFP
     elif SLMODE == "ifvg": sl_v = low_ifvg - BUFP
+    elif SLMODE == "fvg": sl_v = fbot - SLBUF * PIP                  # stop al otro lado del FVG invertido: si el precio vuelve a esa zona, la idea ya no vale
     else: sl_v = lm[jt:ient].min() - BUFP
     riesgo = entrada - sl_v
     if not (RMIN * PIP <= riesgo <= RMAX * PIP): return None
