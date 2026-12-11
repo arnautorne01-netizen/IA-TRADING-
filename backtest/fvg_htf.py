@@ -17,6 +17,8 @@ FVGMIN_Z = float(E("FVGMIN_Z", 1)); RR = float(E("RR", 2)); ESPERA = float(E("ES
 FUERZA = float(E("FUERZA", 1.2)); CUERPO = float(E("CUERPO", 1)); FVGMIN = float(E("FVGMIN", 0.5))
 RMIN = float(E("RMIN", 1)); RMAX = float(E("RMAX", 40)); BUFP = 0.2 * PIP; SLMODE = E("SLMODE", "vela")
 TFS = tuple(int(x) for x in E("TF", "3").split(","))
+POS = E("POS", "fuera")              # fuera = el FVG de LTF que se invierte está por encima del FVG alcista (por debajo del bajista); dentro = solapado con la zona
+PRE = float(E("PRE", 120))           # minutos antes del toque en los que puede haberse formado el FVG de LTF (en la llegada a la zona)
 TMAX = float(E("TMAX", 45))          # minutos máximos entre el toque de la zona y la entrada
 LIQ = int(E("LIQ", 1))               # 1 = el FVG solo vale si antes hubo toma de liquidez (sesión, día anterior o semana anterior)
 LIQH = float(E("LIQH", 4))           # horas antes del FVG en las que se busca la toma de liquidez
@@ -82,17 +84,21 @@ def primer_ifvg(s, zlo, zhi, ttoque):
     best = None
     for tf in TFS:
         D = vt(LTF[tf], s); t, end, ho, hh, ll, cc = D["t"], D["end"], D["o"], D["h"], D["l"], D["c"]
-        ia = max(int(np.searchsorted(t, ttoque - 3 * tf * 60)), 3)
+        ia = max(int(np.searchsorted(t, ttoque - (PRE * 60 if POS == "fuera" else 3 * tf * 60))), 3)
         ib = int(np.searchsorted(end, ttoque + TMAX * 60, side="right")); fv = []
         for k in range(ia, min(ib, len(t))):
             if best is not None and int(end[k]) >= best[0]: break
             if t[k] - t[k - 1] > tf * 60 * 3: continue
-            if hh[k] < ll[k - 2] and t[k - 2] >= ttoque - tf * 60 and (ll[k - 2] - hh[k]) >= FVGMIN * PIP \
-                    and hh[k] <= zhi + 2 * PIP and ll[k - 2] >= zlo - 2 * PIP:
+            if POS == "fuera":
+                ok = hh[k] < ll[k - 2] and (ll[k - 2] - hh[k]) >= FVGMIN * PIP and hh[k] >= zhi and t[k] <= ttoque + TMAX * 60
+            else:
+                ok = hh[k] < ll[k - 2] and t[k - 2] >= ttoque - tf * 60 and (ll[k - 2] - hh[k]) >= FVGMIN * PIP \
+                    and hh[k] <= zhi + 2 * PIP and ll[k - 2] >= zlo - 2 * PIP
+            if ok:
                 fv.append((k, ll[k - 2]))
             hit = False
             for (i3, top) in fv:
-                if k > i3 and cc[k] > top and ho[k] <= top and np.all(cc[i3 + 1:k] <= top) \
+                if k > i3 and end[k] > ttoque and cc[k] > top and ho[k] <= top and np.all(cc[i3 + 1:k] <= top) \
                         and (cc[k] - ho[k]) >= CUERPO * PIP \
                         and (cc[k] - ho[k]) >= FUERZA * (np.mean(np.abs(cc[max(0, k - 10):k] - ho[max(0, k - 10):k])) + 1e-12):
                     best = (int(end[k]), float(cc[k]), tf, float(ll[k]), float(ll[i3 - 2:k + 1].min()))
@@ -114,6 +120,7 @@ def operar(s, zlo, zhi, tz, ktf):
     t_ent, entrada, tf, low_vela, low_ifvg = ifv
     ient = int(np.searchsorted(T, t_ent))
     if ient >= len(T) - 2: return None
+    if lm[jt:ient].min() < zlo: return None                         # la reacción debe ocurrir dentro del vacío (sin atravesarlo)
     if SLMODE == "vela": sl_v = low_vela - BUFP
     elif SLMODE == "ifvg": sl_v = low_ifvg - BUFP
     else: sl_v = lm[jt:ient].min() - BUFP
