@@ -89,7 +89,10 @@ def primer_ifvg(s, zlo, zhi, ttoque):
         for k in range(ia, min(ib, len(t))):
             if best is not None and int(end[k]) >= best[0]: break
             if t[k] - t[k - 1] > tf * 60 * 3: continue
-            if POS == "fuera":
+            if POS == "ultimo":                                      # el FVG de la última pierna hacia la zona (dentro o por fuera del lado cercano); solo cuenta el más reciente
+                ok = hh[k] < ll[k - 2] and (ll[k - 2] - hh[k]) >= FVGMIN * PIP and hh[k] >= zlo and t[k - 2] >= ttoque - PRE * 60
+                if ok: fv = []
+            elif POS == "fuera":
                 ok = hh[k] < ll[k - 2] and (ll[k - 2] - hh[k]) >= FVGMIN * PIP and hh[k] >= zhi and t[k] <= ttoque + TMAX * 60
             else:
                 ok = hh[k] < ll[k - 2] and t[k - 2] >= ttoque - tf * 60 and (ll[k - 2] - hh[k]) >= FVGMIN * PIP \
